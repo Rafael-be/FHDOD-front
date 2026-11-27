@@ -42,6 +42,8 @@ export interface ReportJob { jobId: string; status: "pending" | "processing" | "
 export const reportsService = {
   types() { return api.request<ReportTypeOption[]>("/api/reports/types"); },
   preview(filters: ReportFilters) { return api.request<ReportModel>("/api/reports/preview", { method: "POST", body: filters }); },
+  createPreviewJob(filters: ReportFilters) { return api.request<ReportJob>("/api/reports/preview/jobs", { method: "POST", body: filters }); },
+  previewResult(jobId: string) { return api.request<ReportModel>(`/api/reports/jobs/${encodeURIComponent(jobId)}/result`); },
   createJob(filters: ReportFilters, format: ReportFormat) { return api.request<ReportJob>("/api/reports/jobs", { method: "POST", body: { ...filters, format } }); },
   jobStatus(jobId: string) { return api.request<ReportJob>(`/api/reports/jobs/${encodeURIComponent(jobId)}`); },
   downloadJob(jobId: string) { return api.downloadGet(`/api/reports/jobs/${encodeURIComponent(jobId)}/download`); },
