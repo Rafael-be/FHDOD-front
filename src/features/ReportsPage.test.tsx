@@ -6,7 +6,7 @@ import { reportsService, type ReportModel } from "./reports";
 import { sectorsService } from "./sectors";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = ""; });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); document.body.innerHTML = ""; });
 const options = [
   { type: "general" as const, description: "Experiência do paciente", formats: ["pdf" as const, "xlsx" as const], filters: { from: true, to: true, sectorId: "not_applicable" as const } },
   { type: "sector" as const, description: "Experiência por setor", formats: ["pdf" as const, "xlsx" as const], filters: { from: true, to: true, sectorId: "required" as const } },
@@ -15,7 +15,8 @@ const options = [
 it("restringe tipos, valida setor e renderiza indicadores recebidos", async () => {
   vi.spyOn(reportsService, "types").mockResolvedValue(options);
   vi.spyOn(sectorsService, "list").mockResolvedValue([{ id: 3, name: "Internação", code: "INT", deletedAt: null }]);
-  const preview = vi.spyOn(reportsService, "preview").mockResolvedValue({ type: "sector", title: "Experiência por setor", filters: { from: "", to: "", sectorId: 3, sectorName: "Internação", timeZone: "America/Sao_Paulo" }, indicators: { started: 100, completed: 80, completionRate: 80 }, tables: { distribution: [{ score: 5, responses: 20 }] }, recordCount: 100, warnings: [], generatedAt: "", minimumResponses: 5 } satisfies ReportModel);
+  const previewResult = vi.spyOn(reportsService, "previewResult").mockResolvedValue({ type: "sector", title: "Experiência por setor", filters: { from: "", to: "", sectorId: 3, sectorName: "Internação", timeZone: "America/Sao_Paulo" }, indicators: { started: 100, completed: 80, completionRate: 80 }, tables: { distribution: [{ score: 5, responses: 20 }] }, recordCount: 100, warnings: [], generatedAt: "", minimumResponses: 5 } satisfies ReportModel);
+  const preview = vi.spyOn(reportsService, "createPreviewJob").mockResolvedValue({ jobId: "7bd0c64b-30d6-4b80-a518-44968543b294", status: "completed", attempts: 1, expiresAt: "2050-01-01T00:00:00Z" });
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   await act(async () => { root.render(<ReportsPage canManage={false} />); });
   expect(host.textContent).not.toContain("Ouvidoria gerencial");
@@ -25,6 +26,7 @@ it("restringe tipos, valida setor e renderiza indicadores recebidos", async () =
   await act(async () => { select.value = "3"; select.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(async () => { [...host.querySelectorAll("button")].find(button => button.textContent === "Gerar prévia")!.click(); });
   expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: "sector", sectorId: 3 }));
+  expect(previewResult).toHaveBeenCalledTimes(1);
   expect(host.textContent).toContain("Pesquisas iniciadas");
   expect(host.textContent).toContain("80%");
   const tableScroll = host.querySelector(".fhdod-report-tables .table-responsive");
@@ -45,5 +47,29 @@ it("descarta o job concluído quando os filtros mudam", async () => {
   const dates = host.querySelectorAll<HTMLInputElement>('input[type="date"]');
   await act(async () => { const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!; setValue.call(dates[0], "2026-01-01"); dates[0].dispatchEvent(new Event("change", { bubbles: true })); });
   expect(host.textContent).not.toContain("Baixar relatório pronto");
+  await act(async () => { root.unmount(); });
+});
+
+it("acompanha a fila sem repetir solicitações e libera o arquivo quando concluído", async () => {
+  vi.spyOn(reportsService, "types").mockResolvedValue(options);
+  vi.spyOn(sectorsService, "list").mockResolvedValue([{ id: 3, name: "Internação", code: "INT", deletedAt: null }]);
+  const created = { jobId: "b678484c-142b-4214-a243-20de647261b4", status: "pending" as const, attempts: 0, expiresAt: "2050-01-01T00:00:00Z" };
+  const create = vi.spyOn(reportsService, "createJob").mockResolvedValue(created);
+  const status = vi.spyOn(reportsService, "jobStatus").mockResolvedValueOnce({ ...created, status: "processing", attempts: 1 }).mockResolvedValueOnce({ ...created, status: "completed", attempts: 1 });
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  await act(async () => { root.render(<ReportsPage canManage={true} />); });
+  vi.useFakeTimers();
+  const pdf = [...host.querySelectorAll("button")].find(button => button.textContent === "Baixar PDF")!;
+  await act(async () => { pdf.click(); });
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("Relatório na fila");
+  expect(pdf.hasAttribute("disabled")).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(status).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("Relatório em geração");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(status).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("Relatório pronto para baixar");
+  expect([...host.querySelectorAll("button")].some(button => button.textContent === "Baixar relatório pronto")).toBe(true);
   await act(async () => { root.unmount(); });
 });

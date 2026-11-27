@@ -24,3 +24,19 @@ it("usa os mesmos filtros na prévia e no download", async () => {
   expect(download).toHaveBeenNthCalledWith(2, "/api/reports/download", { ...filters, format: "xlsx" });
   expect(reportFilename('attachment; filename="fhdod-relatorio-setor-3-2026-11.pdf"', filters, "pdf")).toBe("fhdod-relatorio-setor-3-2026-11.pdf");
 });
+
+it("usa a API assíncrona para criação, status e arquivo concluído", async () => {
+  const request = vi.spyOn(api, "request").mockResolvedValue({ jobId: "id", status: "pending" });
+  const binary = vi.spyOn(api, "downloadGet").mockResolvedValue({ blob: new Blob(), disposition: null });
+  const filters = { type: "general" as const, from: "2026-11-01", to: "2026-11-15" };
+  await reportsService.createPreviewJob(filters);
+  await reportsService.previewResult("id");
+  await reportsService.createJob(filters, "pdf");
+  await reportsService.jobStatus("id");
+  await reportsService.downloadJob("id");
+  expect(request).toHaveBeenCalledWith("/api/reports/preview/jobs", { method: "POST", body: filters });
+  expect(request).toHaveBeenCalledWith("/api/reports/jobs/id/result");
+  expect(request).toHaveBeenCalledWith("/api/reports/jobs", { method: "POST", body: { ...filters, format: "pdf" } });
+  expect(request).toHaveBeenCalledWith("/api/reports/jobs/id");
+  expect(binary).toHaveBeenCalledWith("/api/reports/jobs/id/download");
+});
