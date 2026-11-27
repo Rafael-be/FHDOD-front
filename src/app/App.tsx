@@ -17,6 +17,8 @@ import { TvWall, TvWallConfig } from "../features/TvWall";
 import { AnalyticsPage } from "../features/AnalyticsPage";
 import { ReportsPage } from "../features/ReportsPage";
 import { OmbudsmanPage, PublicOmbudsmanPage } from "../features/OmbudsmanPage";
+import { HomeSurveysPage } from "../features/HomeSurveysPage";
+import { PublicHomeSurveyPage } from "../features/PublicHomeSurveyPage";
 import { FhdodLogo } from "../components/branding/FhdodLogo";
 
 let currentPath = window.location.pathname;
@@ -54,6 +56,7 @@ function AuthenticatedApp() {
   if (user.mustChangePassword && path !== "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
   if (path === "/conta") return shell(<AccountPage user={user} onCredentialChange={() => navigate("/entrar")} />);
   if (path === "/relatorios") return shell(<ReportsPage canManage={user.role === "superuser"} />);
+  if (path === "/avaliacoes-domiciliares") return shell(<HomeSurveysPage />);
   if (path === "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
   if (path === "/gestores") return user.role === "superuser" ? shell(<ManagersPage />) : shell(<ErrorState />);
   if (path === "/setores") return shell(<SectorsPage canManage={user.role === "superuser"} onQuestions={(sectorId) => navigate(`/setores/${sectorId}/perguntas`)} />);
@@ -76,7 +79,9 @@ function Router() {
   const { status, restore, sessionExpired, user } = useAuth(); const { path, navigate } = usePath();
   const submissionRoute = path.match(/^\/avaliacao\/(\d+)$/);
   const ticketRoute = path.match(/^\/manifestacao\/(\d+)$/);
-  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/gestores", "/setores", "/paginas/lgpd", "/planilhas-turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
+  const homeSurveyRoute = path.match(/^\/avaliacao-domiciliar\/([A-Za-z0-9_-]+)$/);
+  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/avaliacoes-domiciliares", "/gestores", "/setores", "/paginas/lgpd", "/planilhas-turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
+  if (homeSurveyRoute) return <PublicHomeSurveyPage token={homeSurveyRoute[1]} />;
   if (submissionRoute) return <PublicSubmissionPage sectorId={Number(submissionRoute[1])} />;
   if (ticketRoute) return <PublicOmbudsmanPage sectorId={Number(ticketRoute[1])} />;
   if (path === "/manifestacao") return <PublicOmbudsmanPage />;
