@@ -73,3 +73,21 @@ it("acompanha a fila sem repetir solicitações e libera o arquivo quando conclu
   expect([...host.querySelectorAll("button")].some(button => button.textContent === "Baixar relatório pronto")).toBe(true);
   await act(async () => { root.unmount(); });
 });
+
+it("invalida a prévia local ao alterar filtros sem cancelar o job remoto", async () => {
+  vi.spyOn(reportsService, "types").mockResolvedValue(options);
+  vi.spyOn(sectorsService, "list").mockResolvedValue([]);
+  let finish!: (job: { jobId: string; status: "completed"; attempts: number; expiresAt: string }) => void;
+  const created = vi.spyOn(reportsService, "createPreviewJob").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const result = vi.spyOn(reportsService, "previewResult").mockResolvedValue({ type: "general", title: "Prévia antiga", filters: { from: "", to: "", sectorId: null, sectorName: null, timeZone: "America/Sao_Paulo" }, indicators: {}, tables: {}, recordCount: 0, warnings: [], generatedAt: "", minimumResponses: 5 });
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  await act(async () => root.render(<ReportsPage canManage={false} />));
+  await act(async () => { [...host.querySelectorAll("button")].find(button => button.textContent === "Gerar prévia")!.click(); });
+  const date = host.querySelector<HTMLInputElement>('input[type="date"]')!;
+  await act(async () => { const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!; setValue.call(date, "2026-01-01"); date.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => finish({ jobId: "a04b4917-bc23-49f7-b226-f4cc62584af4", status: "completed", attempts: 1, expiresAt: "2050-01-01T00:00:00Z" }));
+  expect(created).toHaveBeenCalledOnce();
+  expect(result).not.toHaveBeenCalled();
+  expect(host.textContent).not.toContain("Prévia antiga");
+  await act(async () => root.unmount());
+});

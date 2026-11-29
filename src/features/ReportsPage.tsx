@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/Button";
 import { Alert, EmptyState, LoadingState } from "../components/ui/Feedback";
 import { ApiError } from "../services/http";
@@ -31,6 +31,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const [previewJob, setPreviewJob] = useState<(ReportJob & { filters: ReportFilters }) | null>(null);
   const [previewPollAttempt, setPreviewPollAttempt] = useState(0);
   const [error, setError] = useState("");
+  const currentFilters = useRef("");
   useEffect(() => { let active = true; Promise.all([reportsService.types(), sectorsService.list()]).then(([available, authorized]) => { if (!active) return; const permitted = available.filter(option => canManage || option.type !== "ombudsman"); setTypes(permitted); setSectors(authorized.filter(sector => !sector.deletedAt)); if (permitted.length && !permitted.some(option => option.type === "general")) setFilters(current => ({ ...current, type: permitted[0].type })); }).catch(cause => { if (active) setError(message(cause)); }); return () => { active = false; }; }, [canManage]);
   useEffect(() => { setJob(null); }, [filters.type, filters.from, filters.to, filters.sectorId]);
   useEffect(() => {
@@ -51,8 +52,9 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
         if (!active) return;
         if (status.status === "completed") {
           const model = await reportsService.previewResult(status.jobId);
-          if (active) { setPreview({ model, filters: previewJob.filters }); setPreviewJob({ ...previewJob, ...status }); setBusy(null); }
+          if (active && currentFilters.current === JSON.stringify(previewJob.filters)) { setPreview({ model, filters: previewJob.filters }); setPreviewJob({ ...previewJob, ...status }); setBusy(null); }
         } else if (status.status === "failed" || status.status === "expired") {
+          if (currentFilters.current !== JSON.stringify(previewJob.filters)) return;
           setError(status.message ?? "Não foi possível gerar a prévia. Tente novamente.");
           setPreviewJob({ ...previewJob, ...status }); setBusy(null);
         } else setPreviewJob({ ...previewJob, ...status });
@@ -62,20 +64,25 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   }, [previewJob, previewPollAttempt]);
   const selectedType = types?.find(option => option.type === filters.type);
   const payload: ReportFilters = { type: filters.type, from: filters.from, to: filters.to, ...(selectedType?.filters.sectorId !== "not_applicable" && filters.sectorId ? { sectorId: filters.sectorId } : {}) };
+  const filterKey = JSON.stringify(payload);
+  currentFilters.current = filterKey;
+  useEffect(() => { setPreview(null); setPreviewJob(null); setBusy(current => current === "preview" ? null : current); }, [filterKey]);
   const validation = validateReportFilters(payload, sectors?.map(sector => sector.id) ?? []);
   const stale = preview !== null && JSON.stringify(preview.filters) !== JSON.stringify(payload);
   const generate = async () => {
     if (validation || busy) { setError(validation ?? ""); return; }
     setBusy("preview"); setError(""); setPreviewJob(null);
+    const requestedFilters = filterKey;
     try {
       const created = await reportsService.createPreviewJob(payload);
+      if (currentFilters.current !== requestedFilters) return;
       if (created.status === "completed") {
         const model = await reportsService.previewResult(created.jobId);
-        setPreview({ model, filters: payload }); setBusy(null);
+        if (currentFilters.current === requestedFilters) { setPreview({ model, filters: payload }); setBusy(null); }
       } else if (created.status === "failed" || created.status === "expired") {
         setError(created.message ?? "Não foi possível gerar a prévia. Tente novamente."); setBusy(null);
       } else setPreviewJob({ ...created, filters: payload });
-    } catch (cause) { setError(message(cause)); setBusy(null); }
+    } catch (cause) { if (currentFilters.current === requestedFilters) { setError(message(cause)); setBusy(null); } }
   };
   const download = async (format: ReportFormat) => {
     if (validation || busy || (job?.status === "pending" || job?.status === "processing")) { setError(validation ?? ""); return; }
