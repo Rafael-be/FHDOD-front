@@ -1,7 +1,7 @@
 import {act} from "react";
 import {createRoot} from "react-dom/client";
 import {expect, it, vi} from "vitest";
-import {authService} from "../features/auth/auth.service";
+import {authService} from "../modules/auth/auth.service";
 import {api} from "../services/http";
 
 Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
