@@ -4,11 +4,28 @@
 
 This audit used the local backend repository at `../FHDOD_back` read only. Its checked remote `origin/develop` is `9ea84d0`; the later `integration/fhdod-release-backend` is `c2695ca` and contains report jobs, `shiftName`, TV Wall validation and 48-hour home surveys that are not in that `develop` ref. The frontend implements the contracts from that integration branch, but they must be deployed before these flows can work end to end. No backend, database or infrastructure change was made here.
 
-## Directory rules
+## Feature-based architecture and directory rules
 
-Previously, `src/features` held 73 unrelated files. Domain code now lives in `src/modules`: `auth` (session and login), `users` (account and managers), `sectors` (sector management and QR), `forms` (questions and draft publication), `surveys` (public on-site evaluation), `home-surveys` (48-hour campaigns and responses), `analytics` (metrics and charts), `reports` (jobs and previews), `tv-wall` (public display and configuration), `shifts` (CSV sheets), `ombudsman`, `audit`, and `content`. Shared UI remains in `src/components`, HTTP in `src/services/http.ts`, routing and providers in `src/app`, and design rules in `src/styles`. Tests stay next to the code they verify.
+`src/features` is the only tree of functional domains. The earlier generic `src/features` and parallel `src/modules` were consolidated into thirteen domain directories:
 
-Add a page in its domain module and register its route in `src/app/App.tsx`; add navigation in `src/components/layout/AppLayout.tsx` only when needed. Put domain API calls in a service beside the page. Use the shared HTTP client for cookie, CSRF, errors, and request deduplication. Keep cross-domain imports to public services or components; avoid importing another module's private state or duplicating DTOs. Create shared components only when more than one domain uses them.
+```text
+src/
+  app/                 routing and providers
+  features/            analytics, audit, auth, content, forms, home-surveys,
+                       ombudsman, reports, sectors, shifts, surveys, tv-wall, users
+  components/          shared branding, forms, layout and UI primitives
+  services/            shared HTTP client
+  styles/              global design tokens and styles
+  assets/              images used by the application
+```
+
+Each feature keeps its page, service, pure calculations, types and nearby tests together. `app` composes features; feature pages call their domain service; domain calculations do not depend on React. The shared HTTP client owns cookies, CSRF, session refresh, request deduplication and common errors. Put reusable components in `src/components` only when more than one domain needs them. Prefer existing service or type exports for cross-feature calls and avoid importing another feature's private state. No duplicate HTTP client or empty layer directories are needed.
+
+To add a feature, create its domain directory under `src/features`, keep endpoint calls in a domain service, add behavior tests beside the implementation, and register routes in `src/app/App.tsx`. Add administrative navigation in `src/components/layout/AppLayout.tsx` only if it belongs in the menu. Preserve public URLs and backend authorization. Components use PascalCase, hooks start with `use`, variables and functions use camelCase, functional directories use kebab-case, and tests use `.test.ts` or `.test.tsx`. Case-sensitive module names must remain unique on Windows and Linux.
+
+`npm run format` formats `src/styles/global.css`; `npm run format:check` checks it without writing. TypeScript/TSX remain under ESLint and typecheck while a broader style baseline is established. Prettier only changed CSS whitespace and rule layout, preserving declaration order and values. Local `.agents/`, `.aws/` and `.codex/` are ignored; do not commit agent state or credentials. The tracked file audit found none of these paths in Git.
+
+`npm run architecture:check` validates local import resolution, detects import cycles and case-insensitive filename collisions, rejects shared components importing features, and prevents a parallel `src/modules` tree. It runs as part of `npm run lint`. TypeScript incremental caches stay under ignored `node_modules/.cache` rather than a temporary directory outside the checkout.
 
 ## Integration matrix
 
