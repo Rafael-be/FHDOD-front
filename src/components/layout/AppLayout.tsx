@@ -12,7 +12,7 @@ interface AppLayoutProps {
 
 const navigation = [
   { label: "Conta", items: [{ path: "/", label: "Indicadores", icon: "dashboard" }, { path: "/relatorios", label: "Relatórios", icon: "audit" }, { path: "/conta", label: "Minha conta", icon: "user" }] },
-  { label: "Operação", items: [{ path: "/setores", label: "Setores", icon: "sectors" }, { path: "/formularios", label: "Formulários", icon: "forms" }] },
+  { label: "Operação", items: [{ path: "/setores", label: "Setores", icon: "sectors" }, { path: "/formularios", label: "Formulários", icon: "forms" }, { path: "/avaliacoes-domiciliares", label: "Avaliações domiciliares", icon: "audit" }] },
   { label: "Avaliações", managed: true, items: [{ path: "/perguntas-padrao/nova", label: "Pergunta padrão", icon: "question" }, { path: "/nps/novo", label: "Novo NPS", icon: "nps" }] },
   { label: "Administração", managed: true, items: [
     { path: "/tv-wall/config", label: "Configuração da TV", icon: "dashboard" },

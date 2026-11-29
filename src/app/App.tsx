@@ -18,6 +18,8 @@ import { TvWall, TvWallConfig } from "../modules/tv-wall/TvWall";
 import { AnalyticsPage } from "../modules/analytics/AnalyticsPage";
 import { ReportsPage } from "../modules/reports/ReportsPage";
 import { OmbudsmanPage, PublicOmbudsmanPage } from "../modules/ombudsman/OmbudsmanPage";
+import { HomeSurveysPage } from "../modules/home-surveys/HomeSurveysPage";
+import { PublicHomeSurveyPage } from "../modules/home-surveys/PublicHomeSurveyPage";
 import { FhdodLogo } from "../components/branding/FhdodLogo";
 
 let currentPath = window.location.pathname;
@@ -54,6 +56,7 @@ function AuthenticatedApp() {
   if (!user) return <main className="fhdod-auth-page"><ErrorState /></main>;
   if (user.mustChangePassword && path !== "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
   if (path === "/conta") return shell(<AccountPage user={user} onCredentialChange={() => navigate("/entrar")} />);
+  if (path === "/avaliacoes-domiciliares") return shell(<HomeSurveysPage />);
   if (path === "/relatorios") return shell(<ReportsPage canManage={user.role === "superuser"} />);
   if (path === "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
   if (path === "/gestores") return user.role === "superuser" ? shell(<ManagersPage />) : shell(<ErrorState />);
@@ -77,8 +80,10 @@ function AuthenticatedApp() {
 function Router() {
   const { status, restore, sessionExpired, user } = useAuth(); const { path, navigate } = usePath();
   const submissionRoute = path.match(/^\/avaliacao\/(\d+)$/);
+  const homeSurveyRoute = path.match(/^\/avaliacao-domiciliar\/([A-Za-z0-9_-]+)$/);
   const ticketRoute = path.match(/^\/manifestacao\/(\d+)$/);
-  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/gestores", "/setores", "/formularios", "/paginas/lgpd", "/planilhas-turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
+  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/avaliacoes-domiciliares", "/gestores", "/setores", "/formularios", "/paginas/lgpd", "/planilhas-turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
+  if (homeSurveyRoute) return <PublicHomeSurveyPage token={homeSurveyRoute[1]} />;
   if (submissionRoute) return <PublicSubmissionPage sectorId={Number(submissionRoute[1])} />;
   if (ticketRoute) return <PublicOmbudsmanPage sectorId={Number(ticketRoute[1])} />;
   if (path === "/manifestacao") return <PublicOmbudsmanPage />;
