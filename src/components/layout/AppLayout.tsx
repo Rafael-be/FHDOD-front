@@ -49,7 +49,7 @@ export function AppLayout({ children, currentPath, onNavigate, onLogout, canMana
     navigationRef.current?.querySelector('button[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [currentPath]);
   const navigateSafely = (path: string) => {
-    if (window.dispatchEvent(new Event("fhdod:beforeNavigate", { cancelable: true }))) onNavigate(path);
+    if (window.dispatchEvent(new CustomEvent("fhdod:beforeNavigate", { cancelable: true, detail: { proceed: () => onNavigate(path) } }))) onNavigate(path);
   };
   const isCurrent = (path: string) => path === "/setores" ? currentPath.startsWith("/setores") : currentPath === path;
 
@@ -69,7 +69,7 @@ export function AppLayout({ children, currentPath, onNavigate, onLogout, canMana
         </nav>
       </aside>
       <div className="fhdod-workspace">
-        <header className="fhdod-header"><span>Experiência do paciente</span><Button variant="tertiary" onClick={() => { if (window.dispatchEvent(new Event("fhdod:beforeNavigate", { cancelable: true }))) onLogout(); }}>Sair</Button></header>
+        <header className="fhdod-header"><span>Experiência do paciente</span><Button variant="tertiary" onClick={() => { if (window.dispatchEvent(new CustomEvent("fhdod:beforeNavigate", { cancelable: true, detail: { proceed: onLogout } }))) onLogout(); }}>Sair</Button></header>
         <main className="fhdod-main">{children}</main>
       </div>
     </div>

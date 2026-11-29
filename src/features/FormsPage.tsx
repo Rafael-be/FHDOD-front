@@ -23,7 +23,7 @@ export function FormsPage() {
   return <section className="fhdod-forms-page">
     <div className="fhdod-page-heading">
       <div><p className="eyebrow">Administração</p><h1>Formulários</h1><p>Selecione um setor para organizar perguntas, validar e publicar sua avaliação.</p></div>
-      <label className="fhdod-sector-selector"> <span>Setor</span><select className="form-select" value={selectedId ?? ""} onChange={(event) => setSelectedId(Number(event.target.value))} aria-label="Selecionar setor">
+      <label className="fhdod-sector-selector"> <span>Setor</span><select className="form-select" value={selectedId ?? ""} onChange={(event) => { const next = Number(event.target.value); if (window.dispatchEvent(new CustomEvent("fhdod:beforeNavigate", { cancelable: true, detail: { proceed: () => setSelectedId(next) } }))) setSelectedId(next); }} aria-label="Selecionar setor">
         {sectors.map((sector) => <option key={sector.id} value={sector.id}>{sector.name}{sector.code ? ` · ${sector.code}` : ""}</option>)}
       </select></label>
     </div>

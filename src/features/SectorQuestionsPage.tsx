@@ -36,7 +36,7 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [readinessKey, setReadinessKey] = useState("");
-  const allowNavigation = useRef(false);
+  const pendingNavigation = useRef<(() => void) | null>(null);
 
   const load = useCallback(async () => {
     const [state, ready, history, available, sectors] = await Promise.all([
@@ -53,12 +53,12 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    const navigate = (event: Event) => { if (allowNavigation.current) { allowNavigation.current = false; return; } event.preventDefault(); setShowLeaveConfirm(true); };
+    const navigate = (event: Event) => { event.preventDefault(); pendingNavigation.current = (event as CustomEvent<{ proceed?: () => void }>).detail?.proceed ?? null; setShowLeaveConfirm(true); };
     window.addEventListener("beforeunload", warn);
     window.addEventListener("fhdod:beforeNavigate", navigate);
     return () => { window.removeEventListener("beforeunload", warn); window.removeEventListener("fhdod:beforeNavigate", navigate); };
   }, [dirty]);
-  const leaveWithoutSaving = () => { allowNavigation.current = true; setShowLeaveConfirm(false); window.dispatchEvent(new Event("fhdod:beforeNavigate", { cancelable: true })); };
+  const leaveWithoutSaving = () => { const proceed = pendingNavigation.current; pendingNavigation.current = null; setShowLeaveConfirm(false); proceed?.(); };
 
   const change = (next: DraftItem[]) => { setItems(normalizeDraftItems(next)); setReadiness(null); setReadinessKey(""); setDirty(true); setMessage(undefined); };
   const move = (index: number, delta: number) => {

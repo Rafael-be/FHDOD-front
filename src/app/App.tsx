@@ -27,7 +27,7 @@ function usePath() {
     const listener = () => {
       const next = window.location.pathname;
       if (next !== currentPath) {
-        if (!window.dispatchEvent(new Event("fhdod:beforeNavigate", { cancelable: true }))) {
+        if (!window.dispatchEvent(new CustomEvent("fhdod:beforeNavigate", { cancelable: true, detail: { proceed: () => { window.history.pushState({}, "", next); currentPath = next; setPath(next); } } }))) {
           window.history.pushState({}, "", currentPath);
         } else currentPath = next;
       }
