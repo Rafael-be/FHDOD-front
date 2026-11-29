@@ -74,6 +74,23 @@ it("acompanha a fila sem repetir solicitações e libera o arquivo quando conclu
   await act(async () => { root.unmount(); });
 });
 
+it("avisa após dois minutos sem marcar o job como falho nem criar outro", async () => {
+  vi.spyOn(reportsService, "types").mockResolvedValue(options);
+  vi.spyOn(sectorsService, "list").mockResolvedValue([]);
+  const created = { jobId: "b678484c-142b-4214-a243-20de647261b4", status: "pending" as const, attempts: 0, expiresAt: "2050-01-01T00:00:00Z" };
+  const create = vi.spyOn(reportsService, "createJob").mockResolvedValue(created);
+  vi.spyOn(reportsService, "jobStatus").mockResolvedValue(created);
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  await act(async () => { root.render(<ReportsPage canManage={true} />); });
+  vi.useFakeTimers();
+  await act(async () => { [...host.querySelectorAll("button")].find(button => button.textContent === "Baixar PDF")!.click(); });
+  for (let i = 0; i < 24; i++) await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(host.textContent).toContain("demorando mais que o esperado");
+  expect(host.textContent).toContain("Relatório na fila");
+  expect(create).toHaveBeenCalledTimes(1);
+  await act(async () => { root.unmount(); });
+});
+
 it("invalida a prévia local ao alterar filtros sem cancelar o job remoto", async () => {
   vi.spyOn(reportsService, "types").mockResolvedValue(options);
   vi.spyOn(sectorsService, "list").mockResolvedValue([]);

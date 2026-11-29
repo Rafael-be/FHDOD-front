@@ -21,6 +21,7 @@ function ReportPreview({ model, filters }: { model: ReportModel; filters: Report
 }
 
 export function ReportsPage({ canManage }: { canManage: boolean }) {
+  const WAIT_NOTICE_MS = 120_000;
   const [types, setTypes] = useState<ReportTypeOption[] | null>(null);
   const [sectors, setSectors] = useState<Sector[] | null>(null);
   const [filters, setFilters] = useState<ReportFilters>({ type: "general", ...defaultReportPeriod() });
@@ -30,6 +31,10 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const [pollAttempt, setPollAttempt] = useState(0);
   const [previewJob, setPreviewJob] = useState<(ReportJob & { filters: ReportFilters }) | null>(null);
   const [previewPollAttempt, setPreviewPollAttempt] = useState(0);
+  const [slowJobId, setSlowJobId] = useState<string | null>(null);
+  const [slowPreviewJobId, setSlowPreviewJobId] = useState<string | null>(null);
+  const jobStartedAt = useRef(0);
+  const previewStartedAt = useRef(0);
   const [error, setError] = useState("");
   const currentFilters = useRef("");
   useEffect(() => { let active = true; Promise.all([reportsService.types(), sectorsService.list()]).then(([available, authorized]) => { if (!active) return; const permitted = available.filter(option => canManage || option.type !== "ombudsman"); setTypes(permitted); setSectors(authorized.filter(sector => !sector.deletedAt)); if (permitted.length && !permitted.some(option => option.type === "general")) setFilters(current => ({ ...current, type: permitted[0].type })); }).catch(cause => { if (active) setError(message(cause)); }); return () => { active = false; }; }, [canManage]);
@@ -39,7 +44,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
     let active = true;
     const timer = window.setTimeout(() => {
       void reportsService.jobStatus(job.jobId).then(status => {
-        if (active) setJob(current => current?.jobId === status.jobId ? { ...current, ...status } : current);
+        if (active) { setJob(current => current?.jobId === status.jobId ? { ...current, ...status } : current); if (Date.now() - jobStartedAt.current >= WAIT_NOTICE_MS) setSlowJobId(status.jobId); }
       }).catch(cause => { if (active) { setError(message(cause)); setPollAttempt(current => current + 1); } });
     }, 5000);
     return () => { active = false; window.clearTimeout(timer); };
@@ -57,7 +62,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
           if (currentFilters.current !== JSON.stringify(previewJob.filters)) return;
           setError(status.message ?? "Não foi possível gerar a prévia. Tente novamente.");
           setPreviewJob({ ...previewJob, ...status }); setBusy(null);
-        } else setPreviewJob({ ...previewJob, ...status });
+        } else { setPreviewJob({ ...previewJob, ...status }); if (Date.now() - previewStartedAt.current >= WAIT_NOTICE_MS) setSlowPreviewJobId(status.jobId); }
       }).catch(cause => { if (active) { setError(message(cause)); setPreviewPollAttempt(current => current + 1); } });
     }, 5000);
     return () => { active = false; window.clearTimeout(timer); };
@@ -71,7 +76,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const stale = preview !== null && JSON.stringify(preview.filters) !== JSON.stringify(payload);
   const generate = async () => {
     if (validation || busy) { setError(validation ?? ""); return; }
-    setBusy("preview"); setError(""); setPreviewJob(null);
+    setBusy("preview"); setError(""); setPreviewJob(null); setSlowPreviewJobId(null); previewStartedAt.current = Date.now();
     const requestedFilters = filterKey;
     try {
       const created = await reportsService.createPreviewJob(payload);
@@ -86,7 +91,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   };
   const download = async (format: ReportFormat) => {
     if (validation || busy || (job?.status === "pending" || job?.status === "processing")) { setError(validation ?? ""); return; }
-    setBusy(format); setError("");
+    setBusy(format); setError(""); setSlowJobId(null); jobStartedAt.current = Date.now();
     try { const created = await reportsService.createJob(payload, format); setJob({ ...created, format, filters: payload }); }
     catch (cause) { setError(message(cause)); } finally { setBusy(null); }
   };
@@ -107,11 +112,13 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
         <div className="fhdod-report-filters">{selectedType?.filters.sectorId !== "not_applicable" && <label>Setor<select className="form-select" value={filters.sectorId ?? ""} onChange={event => setFilters(current => ({ ...current, sectorId: event.target.value ? Number(event.target.value) : undefined }))}><option value="">{selectedType?.filters.sectorId === "required" ? "Selecione um setor" : "Todos os setores autorizados"}</option>{sectors.map(sector => <option key={sector.id} value={sector.id}>{sector.name}</option>)}</select></label>}<label>Data inicial<input className="form-control" type="date" value={filters.from} onChange={event => setFilters(current => ({ ...current, from: event.target.value }))} /></label><label>Data final<input className="form-control" type="date" value={filters.to} onChange={event => setFilters(current => ({ ...current, to: event.target.value }))} /></label><Button type="button" disabled={!!busy || !!validation} loading={busy === "preview"} onClick={() => void generate()}>Gerar prévia</Button></div>{validation && <p className="text-danger small mb-0" role="alert">{validation}</p>}
       </section>
       {previewJob && (previewJob.status === "pending" || previewJob.status === "processing") && <Alert tone="info">Prévia em geração. A página consultará o andamento automaticamente.</Alert>}
+      {previewJob && slowPreviewJobId === previewJob.jobId && (previewJob.status === "pending" || previewJob.status === "processing") && <Alert tone="warning">A prévia está demorando mais que o esperado. O processamento continua; você pode consultar novamente. <Button type="button" onClick={() => setPreviewPollAttempt(current => current + 1)}>Consultar novamente</Button></Alert>}
       {stale && <Alert tone="warning">Os filtros foram alterados. A prévia abaixo pertence ao período e setor anteriores; gere outra prévia para atualizá-la.</Alert>}
       {preview ? <ReportPreview model={preview.model} filters={preview.filters} /> : <EmptyState title="Prepare seu relatório">Escolha o tipo, o setor e as datas para gerar a prévia.</EmptyState>}
       {job && <Alert tone={job.status === "failed" || job.status === "expired" ? "danger" : "info"}>
         {job.status === "pending" ? "Relatório na fila de geração." : job.status === "processing" ? "Relatório em geração." : job.status === "completed" ? "Relatório pronto para baixar." : job.message ?? "Não foi possível gerar o relatório. Solicite novamente."}
       </Alert>}
+      {job && slowJobId === job.jobId && (job.status === "pending" || job.status === "processing") && <Alert tone="warning">O relatório está demorando mais que o esperado. O processamento continua; você pode consultar novamente. <Button type="button" onClick={() => setPollAttempt(current => current + 1)}>Consultar novamente</Button></Alert>}
       <div className="fhdod-report-downloads">{job?.status === "completed" && <Button type="button" onClick={() => void saveCompleted()} disabled={!!busy}>Baixar relatório pronto</Button>}<Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("pdf")} loading={busy === "pdf"} onClick={() => void download("pdf")}>Baixar PDF</Button><Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("xlsx")} loading={busy === "xlsx"} onClick={() => void download("xlsx")}>Baixar Excel</Button></div>
     </>}
   </section>;

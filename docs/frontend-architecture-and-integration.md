@@ -27,6 +27,14 @@ To add a feature, create its domain directory under `src/features`, keep endpoin
 
 `npm run architecture:check` validates local import resolution, detects import cycles and case-insensitive filename collisions, rejects shared components importing features, and prevents a parallel `src/modules` tree. It runs as part of `npm run lint`. TypeScript incremental caches stay under ignored `node_modules/.cache` rather than a temporary directory outside the checkout.
 
+## Styling, assets and production build
+
+The frontend uses Bootstrap 5.3.8 CSS, imported once in `src/main.tsx`, followed by `src/styles/global.css`. Components across the application use Bootstrap layout, spacing, form and button classes; the global stylesheet supplies FHDOD tokens and overrides. No Bootstrap JavaScript, React Bootstrap, Bootstrap Icons or CDN stylesheet is used. Keep Bootstrap installed while these classes remain in use. Format the source CSS with `npm run format` and check it with `npm run format:check`; the minified CSS in `dist/` is build output.
+
+`public/favicon.png` keeps its fixed `/favicon.png` URL and is copied unchanged to the build root. Imported images in `src/assets/branding` and `src/assets/survey` are emitted into `dist/assets/` with content hashes. The source image files have distinct contents and are referenced by components. Do not move or rename the public favicon or imported images without updating their references.
+
+Vite uses the project root, public base `/`, output `dist/`, asset directory `assets/`, and no production sourcemaps. Because `dist/` is inside the project root, a normal Vite build empties it before writing the new output; no manual rearrangement of generated files is needed. The production `index.html`, hashed JS/CSS and images, and copied favicon are deploy artifacts. `dist/` is ignored by Git and is not versioned. `vercel.json` rewrites `/api/*` to the backend and other paths to `/index.html` so direct visits to public and administrative routes use the same application entry point. The Vite proxy target (`VITE_API_PROXY_TARGET`, default `http://localhost:3000`) applies to local development only. Validate with `npm run typecheck`, `npm run lint`, `npm test -- --run`, `npm run format:check`, `npm run build` and `git diff --check`.
+
 ## Integration matrix
 
 All API responses below use the backend's `{data: ...}` envelope unless a download is binary. Mutating authenticated routes use the session cookie and `x-csrf-token`; public endpoints use no administrative permission. The HTTP client handles 401 session refresh and reports 403 without widening access.
