@@ -5,6 +5,8 @@ import { Button } from "../components/ui/Button";
 import { loadPublicDisplay, type Indicator } from "./tvDisplay";
 import { api } from "../services/http";
 import { sectorsService } from "./sectors";
+import { AnalyticsPage } from "./AnalyticsPage";
+import { useAuth } from "./auth/AuthContext";
 
 const titles = { completionRate: "Taxa de conclusão", nps: "Índice NPS", npsGroups: "Classificação do NPS" };
 type Metric = keyof typeof titles;
@@ -22,15 +24,17 @@ function Tiles({ indicators, preview = false }: {indicators: Indicator[]; previe
 }
 
 export function TvWall() {
+  const {status, user} = useAuth();
   const [fullscreenError, setFullscreenError] = useState(false);
   const wall = useQuery({
     queryKey: ["public-tv-wall"],
     queryFn: ({signal}) => loadPublicDisplay(signal),
+    enabled: status === "anonymous" || status === "unavailable",
     refetchInterval: query => (query.state.data?.refreshSeconds ?? 60) * 1000,
     refetchIntervalInBackground: true, retry: false, gcTime: 0,
   });
   return <main className="tv-wall">
-    <header><div><h1>Experiência do paciente</h1>{wall.isSuccess && <p>Últimos {wall.data.periodDays} dias completos</p>}</div>
+    <header><div><h1>Experiência do paciente</h1>{status === "anonymous" && wall.isSuccess && <p>Últimos {wall.data.periodDays} dias completos</p>}</div>
       {document.fullscreenEnabled && <button onClick={async () => {
         try {
           if (document.fullscreenElement) await document.exitFullscreen();
@@ -39,9 +43,10 @@ export function TvWall() {
         } catch {setFullscreenError(true);}
       }}>Alternar tela cheia</button>}</header>
     {fullscreenError && <p role="status">Tela cheia indisponível neste navegador.</p>}
-    {wall.isPending && <LoadingState/>}
-    {wall.isError && <p role="alert">Falha ao atualizar os indicadores. Uma nova tentativa será feita automaticamente.</p>}
-    {wall.isSuccess && (wall.data.indicators.length ? <Tiles indicators={wall.data.indicators}/> : <p>Nenhum indicador publicado.</p>)}
+    {status === "checking" && <LoadingState/>}
+    {status === "unavailable" && <p role="alert">Não foi possível verificar a sessão administrativa. Exibindo somente o painel público.</p>}
+    {status === "authenticated" && user && (user.mustChangePassword ? <p>Atualize sua senha para consultar os indicadores.</p> : <AnalyticsPage userId={user.id} canManage={user.role === "superuser"} />)}
+    {(status === "anonymous" || status === "unavailable") && <>{wall.isPending && <LoadingState/>}{wall.isError && <p role="alert">Falha ao atualizar os indicadores. Uma nova tentativa será feita automaticamente.</p>}{wall.isSuccess && (wall.data.indicators.length ? <Tiles indicators={wall.data.indicators}/> : <p>Nenhum indicador publicado.</p>)}</>}
   </main>;
 }
 

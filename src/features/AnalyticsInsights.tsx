@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { CriticalQuestionsReport, QuestionDistributionReport, SectorHeatmapMetric, AnalyticsDashboard } from "./analytics";
 import { shiftTotals } from "./analyticsMetrics";
-import { scoreColor } from "./scorePalette";
+import { satisfactionScoreColors } from "./analyticsChartColors";
 
 const number = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1});
 const count = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 0});
@@ -13,7 +13,7 @@ function HeatCell({ value, unit, responses, low, high, label }: { value: number 
   return <td className="fhdod-heat-cell" data-label={label} data-grade={grade(value, low, high)} tabIndex={0} title={detail} aria-label={detail}>{displayed}</td>;
 }
 
-export function SatisfactionHeatmap({ rows, names }: { rows: SectorHeatmapMetric[]; names: Map<number, string> }) {
+export function SatisfactionHeatmap({ rows, names, emptyMessage = "Sem setores disponíveis para este recorte." }: { rows: SectorHeatmapMetric[]; names: Map<number, string>; emptyMessage?: string }) {
   return <section className="fhdod-profile-card fhdod-chart-panel fhdod-heatmap"><h3>Mapa de satisfação por setor</h3>
     <div className="fhdod-heatmap-table"><table><thead><tr><th scope="col">Setor</th><th scope="col">Satisfação<br />1–5</th><th scope="col">Nota NPS<br />0–10</th><th scope="col">Positivas<br />4–5</th><th scope="col">Conclusão</th></tr></thead><tbody>
       {rows.map(row => <tr key={row.sectorId}><th scope="row">{names.get(row.sectorId) ?? `Setor ${row.sectorId}`}</th>
@@ -22,7 +22,7 @@ export function SatisfactionHeatmap({ rows, names }: { rows: SectorHeatmapMetric
         <HeatCell label="Positivas" value={row.positivePercentage} unit="%" responses={row.responses} low={50} high={75} />
         <HeatCell label="Conclusão" value={row.completionRate} unit="%" responses={row.started} low={60} high={85} /></tr>)}
     </tbody></table></div>
-    {rows.length === 0 && <p>Sem setores disponíveis para este recorte.</p>}
+    {rows.length === 0 && <p>{emptyMessage}</p>}
     <div className="fhdod-heat-legend" aria-label="Legenda das faixas"><span data-grade="critical">Crítico</span><span data-grade="middle">Intermediário</span><span data-grade="positive">Positivo</span><span data-grade="none">Sem dados</span></div>
   </section>;
 }
@@ -32,9 +32,10 @@ export function QuestionDistribution({ report }: { report: QuestionDistributionR
     <p className="small text-secondary">Formulário publicado nº {report.formVersionId}. Somente perguntas de satisfação.</p>
     {report.questions.length === 0 && <p>O formulário vigente não contém perguntas de satisfação.</p>}
     {[...report.questions].sort((a,b) => a.position-b.position).map(item => <article className="fhdod-question-distribution" key={`${item.questionId}-${item.questionVersionId}`}><div className="fhdod-distribution-heading"><strong>{item.text}</strong><span>{item.mean === null ? "Sem média" : `${number.format(item.mean)} / 5`} · {count.format(item.responses)} respostas</span></div>
-      {item.responses > 0 ? <><div className="fhdod-stacked-bar" role="img" aria-label={`Distribuição de ${item.text}: ${item.responses} respostas`}>{item.distribution.map(bucket => bucket.responses > 0 && <span key={bucket.score} style={{width:`${bucket.responses / item.responses * 100}%`,background:scoreColor(bucket.score)}} title={`Nota ${bucket.score}: ${count.format(bucket.responses)} respostas`} aria-label={`Nota ${bucket.score}: ${count.format(bucket.responses)} respostas`} />)}</div><p className="fhdod-distribution-counts">{item.distribution.filter(bucket => bucket.responses > 0).map(bucket => <span key={bucket.score}>Nota {bucket.score}: {count.format(bucket.responses)}</span>)}</p></> : <p className="small text-secondary mb-0">Sem respostas no período.</p>}
+      {item.responses > 0 ? <div className="fhdod-stacked-bar" role="img" aria-label={`Distribuição de ${item.text}: ${item.responses} respostas`}>{item.distribution.map(bucket => bucket.responses > 0 && <span key={bucket.score} style={{width:`${bucket.responses / item.responses * 100}%`,background:satisfactionScoreColors[bucket.score]}} title={`Nota ${bucket.score}: ${count.format(bucket.responses)} respostas`} aria-label={`Nota ${bucket.score}: ${count.format(bucket.responses)} respostas`} />)}</div> : <p className="small text-secondary mb-0">Sem respostas no período.</p>}
+      {item.responses > 0 && <p className="fhdod-distribution-counts">{item.distribution.filter(bucket => bucket.responses > 0).map(bucket => <span key={bucket.score}>Nota {bucket.score}: {count.format(bucket.responses)}</span>)}</p>}
     </article>)}
-    <div className="fhdod-score-legend" aria-label="Legenda das notas">{[1,2,3,4,5].map(score => <span key={score} style={{"--legend-color":scoreColor(score)} as CSSProperties}>Nota {score}</span>)}</div>
+    <div className="fhdod-score-legend" aria-label="Legenda das notas">{[1,2,3,4,5].map(score => <span key={score} style={{"--legend-color":satisfactionScoreColors[score]} as CSSProperties}>Nota {score}</span>)}</div>
   </section>;
 }
 
