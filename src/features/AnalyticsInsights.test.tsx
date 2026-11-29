@@ -28,6 +28,10 @@ it("usa todas as notas da API e a ordem do formulário vigente sem incluir NPS",
   expect(view.node.querySelector(".fhdod-question-distribution")?.textContent).toContain("Atendimento");
   expect(view.node.textContent).not.toContain("Distribuição indisponível na API");
   expect(view.node.querySelectorAll(".fhdod-stacked-bar")).toHaveLength(2);
+  const distribution = view.node.querySelectorAll(".fhdod-stacked-bar")[0].querySelectorAll("span");
+  expect(distribution).toHaveLength(1);
+  expect((distribution[0] as HTMLElement).style.background).toBe("rgb(124, 179, 66)");
+  expect(view.node.querySelector('.fhdod-score-legend span[style*="D32F2F"]')).not.toBeNull();
   await view.close();
 });
 
@@ -37,12 +41,12 @@ it("associa cores, rótulos e quantidades às notas reais mesmo fora de ordem",a
   ]}}/>);
   const segments=[...view.node.querySelectorAll<HTMLElement>(".fhdod-stacked-bar span")];
   expect(segments.map(segment=>[segment.getAttribute("title"),segment.style.background])).toEqual([
-    ["Nota 5: 2 respostas","rgb(22, 163, 74)"],
-    ["Nota 1: 2 respostas","rgb(220, 38, 38)"],
+    ["Nota 5: 2 respostas","rgb(46, 125, 50)"],
+    ["Nota 1: 2 respostas","rgb(211, 47, 47)"],
   ]);
   expect(view.node.querySelector(".fhdod-distribution-counts")?.textContent).toBe("Nota 5: 2Nota 1: 2");
-  expect(view.node.querySelector<HTMLElement>(".fhdod-score-legend span:first-child")?.style.getPropertyValue("--legend-color")).toBe("#DC2626");
-  expect(view.node.querySelector<HTMLElement>(".fhdod-score-legend span:last-child")?.style.getPropertyValue("--legend-color")).toBe("#16A34A");
+  expect(view.node.querySelector<HTMLElement>(".fhdod-score-legend span:first-child")?.style.getPropertyValue("--legend-color")).toBe("#D32F2F");
+  expect(view.node.querySelector<HTMLElement>(".fhdod-score-legend span:last-child")?.style.getPropertyValue("--legend-color")).toBe("#2E7D32");
   await view.close();
 });
 

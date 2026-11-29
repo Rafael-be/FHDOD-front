@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/Button";
 import { Alert, EmptyState, LoadingState } from "../components/ui/Feedback";
 import { ApiError } from "../services/http";
@@ -28,7 +28,10 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const [busy, setBusy] = useState<"preview" | ReportFormat | null>(null);
   const [job, setJob] = useState<(ReportJob & { format: ReportFormat; filters: ReportFilters }) | null>(null);
   const [pollAttempt, setPollAttempt] = useState(0);
+  const [previewJob, setPreviewJob] = useState<(ReportJob & { filters: ReportFilters }) | null>(null);
+  const [previewPollAttempt, setPreviewPollAttempt] = useState(0);
   const [error, setError] = useState("");
+  const currentFilters = useRef("");
   useEffect(() => { let active = true; Promise.all([reportsService.types(), sectorsService.list()]).then(([available, authorized]) => { if (!active) return; const permitted = available.filter(option => canManage || option.type !== "ombudsman"); setTypes(permitted); setSectors(authorized.filter(sector => !sector.deletedAt)); if (permitted.length && !permitted.some(option => option.type === "general")) setFilters(current => ({ ...current, type: permitted[0].type })); }).catch(cause => { if (active) setError(message(cause)); }); return () => { active = false; }; }, [canManage]);
   useEffect(() => { setJob(null); }, [filters.type, filters.from, filters.to, filters.sectorId]);
   useEffect(() => {
@@ -41,11 +44,46 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
     }, 5000);
     return () => { active = false; window.clearTimeout(timer); };
   }, [job, pollAttempt]);
+  useEffect(() => {
+    if (!previewJob || (previewJob.status !== "pending" && previewJob.status !== "processing")) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void reportsService.jobStatus(previewJob.jobId).then(async status => {
+        if (!active) return;
+        if (status.status === "completed") {
+          const model = await reportsService.previewResult(status.jobId);
+          if (active && currentFilters.current === JSON.stringify(previewJob.filters)) { setPreview({ model, filters: previewJob.filters }); setPreviewJob({ ...previewJob, ...status }); setBusy(null); }
+        } else if (status.status === "failed" || status.status === "expired") {
+          if (currentFilters.current !== JSON.stringify(previewJob.filters)) return;
+          setError(status.message ?? "Não foi possível gerar a prévia. Tente novamente.");
+          setPreviewJob({ ...previewJob, ...status }); setBusy(null);
+        } else setPreviewJob({ ...previewJob, ...status });
+      }).catch(cause => { if (active) { setError(message(cause)); setPreviewPollAttempt(current => current + 1); } });
+    }, 5000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [previewJob, previewPollAttempt]);
   const selectedType = types?.find(option => option.type === filters.type);
   const payload: ReportFilters = { type: filters.type, from: filters.from, to: filters.to, ...(selectedType?.filters.sectorId !== "not_applicable" && filters.sectorId ? { sectorId: filters.sectorId } : {}) };
+  const filterKey = JSON.stringify(payload);
+  currentFilters.current = filterKey;
+  useEffect(() => { setPreview(null); setPreviewJob(null); setBusy(current => current === "preview" ? null : current); }, [filterKey]);
   const validation = validateReportFilters(payload, sectors?.map(sector => sector.id) ?? []);
   const stale = preview !== null && JSON.stringify(preview.filters) !== JSON.stringify(payload);
-  const generate = async () => { if (validation || busy) { setError(validation ?? ""); return; } setBusy("preview"); setError(""); try { const model = await reportsService.preview(payload); setPreview({ model, filters: payload }); } catch (cause) { setError(message(cause)); } finally { setBusy(null); } };
+  const generate = async () => {
+    if (validation || busy) { setError(validation ?? ""); return; }
+    setBusy("preview"); setError(""); setPreviewJob(null);
+    const requestedFilters = filterKey;
+    try {
+      const created = await reportsService.createPreviewJob(payload);
+      if (currentFilters.current !== requestedFilters) return;
+      if (created.status === "completed") {
+        const model = await reportsService.previewResult(created.jobId);
+        if (currentFilters.current === requestedFilters) { setPreview({ model, filters: payload }); setBusy(null); }
+      } else if (created.status === "failed" || created.status === "expired") {
+        setError(created.message ?? "Não foi possível gerar a prévia. Tente novamente."); setBusy(null);
+      } else setPreviewJob({ ...created, filters: payload });
+    } catch (cause) { if (currentFilters.current === requestedFilters) { setError(message(cause)); setBusy(null); } }
+  };
   const download = async (format: ReportFormat) => {
     if (validation || busy || (job?.status === "pending" || job?.status === "processing")) { setError(validation ?? ""); return; }
     setBusy(format); setError("");
@@ -68,6 +106,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
       <section className="fhdod-profile-card fhdod-report-config"><h2>Configurar relatório</h2><fieldset className="fhdod-report-types"><legend>Tipo de relatório</legend>{types.map(option => <label className="fhdod-report-type" key={option.type}><input type="radio" name="report-type" checked={filters.type === option.type} onChange={() => setFilters(current => ({ ...current, type: option.type, sectorId: option.filters.sectorId === "not_applicable" ? undefined : current.sectorId }))} /><strong>{option.description}</strong></label>)}</fieldset>
         <div className="fhdod-report-filters">{selectedType?.filters.sectorId !== "not_applicable" && <label>Setor<select className="form-select" value={filters.sectorId ?? ""} onChange={event => setFilters(current => ({ ...current, sectorId: event.target.value ? Number(event.target.value) : undefined }))}><option value="">{selectedType?.filters.sectorId === "required" ? "Selecione um setor" : "Todos os setores autorizados"}</option>{sectors.map(sector => <option key={sector.id} value={sector.id}>{sector.name}</option>)}</select></label>}<label>Data inicial<input className="form-control" type="date" value={filters.from} onChange={event => setFilters(current => ({ ...current, from: event.target.value }))} /></label><label>Data final<input className="form-control" type="date" value={filters.to} onChange={event => setFilters(current => ({ ...current, to: event.target.value }))} /></label><Button type="button" disabled={!!busy || !!validation} loading={busy === "preview"} onClick={() => void generate()}>Gerar prévia</Button></div>{validation && <p className="text-danger small mb-0" role="alert">{validation}</p>}
       </section>
+      {previewJob && (previewJob.status === "pending" || previewJob.status === "processing") && <Alert tone="info">Prévia em geração. A página consultará o andamento automaticamente.</Alert>}
       {stale && <Alert tone="warning">Os filtros foram alterados. A prévia abaixo pertence ao período e setor anteriores; gere outra prévia para atualizá-la.</Alert>}
       {preview ? <ReportPreview model={preview.model} filters={preview.filters} /> : <EmptyState title="Prepare seu relatório">Escolha o tipo, o setor e as datas para gerar a prévia.</EmptyState>}
       {job && <Alert tone={job.status === "failed" || job.status === "expired" ? "danger" : "info"}>

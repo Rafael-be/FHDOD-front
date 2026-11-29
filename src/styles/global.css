@@ -400,6 +400,7 @@ small, .small { font-size: .875rem; }
 .tv-wall button:hover { border-color: var(--wall-accent); background: #19283e; }
 .wall-brand { min-width: 0; }
 .wall-kicker { color: var(--wall-accent); font-size: clamp(.7rem, 1vw, 1rem); font-weight: 800; letter-spacing: .16em; }
+.tv-wall > .fhdod-analytics { width: 100%; max-width: 1440px; margin-inline: auto; color: var(--color-text); background: var(--color-surface); border-radius: 1rem; padding: clamp(1rem, 2vw, 2rem); }
 .wall-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: clamp(.75rem, 1.5vw, 1.5rem); width: 100%; max-width: 1440px; margin-inline: auto; }
 .wall-tiles article { min-width: 0; min-height: clamp(12rem, 20vh, 20rem); background: linear-gradient(145deg, #17253a, var(--wall-surface)); color: var(--wall-text); border: 1px solid var(--wall-border); border-radius: 1rem; padding: clamp(1rem, 2.5vw, 2.5rem); box-shadow: 0 1rem 3rem #02081766; }
 .wall-tiles h2 { margin-bottom: 2rem; color: var(--wall-muted); font-size: clamp(1.05rem, 1.7vw, 1.8rem); letter-spacing: .01em; }
