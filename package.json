@@ -7,8 +7,11 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
-    "lint": "eslint .",
-    "test": "vitest run"
+    "lint": "eslint . && npm run architecture:check",
+    "architecture:check": "node scripts/check-architecture.mjs",
+    "test": "vitest run",
+    "format": "prettier --write src/styles/global.css",
+    "format:check": "prettier --check src/styles/global.css"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
@@ -28,6 +31,7 @@
     "eslint": "latest",
     "globals": "latest",
     "jsdom": "^27.0.0",
+    "prettier": "^3.9.9",
     "typescript": "~5.9.3",
     "typescript-eslint": "latest",
     "vitest": "latest"

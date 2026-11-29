@@ -3,3 +3,8 @@ dist/
 .env.local
 .env
 *.tsbuildinfo
+
+# Local agent and development-tool state
+.agents/
+.aws/
+.codex/
