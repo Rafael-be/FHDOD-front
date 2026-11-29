@@ -8,7 +8,7 @@ import { sectorsService } from "./sectors";
 import { AnalyticsPage } from "./AnalyticsPage";
 import { useAuth } from "./auth/AuthContext";
 
-const titles = { completionRate: "Taxa de conclusão", nps: "NPS médio", npsGroups: "Classificação do NPS" };
+const titles = { completionRate: "Taxa de conclusão", nps: "Índice NPS", npsGroups: "Classificação do NPS" };
 type Metric = keyof typeof titles;
 interface Settings {periodDays: number; refreshSeconds: number; indicators: Metric[]; sectorIds: number[]}
 const configPath = "/api/tv-wall/config";

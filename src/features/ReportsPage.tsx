@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/Button";
 import { Alert, EmptyState, LoadingState } from "../components/ui/Feedback";
 import { ApiError } from "../services/http";
 import { sectorsService, type Sector } from "./sectors";
-import { defaultReportPeriod, reportFilename, reportsService, validateReportFilters, type ReportFilters, type ReportFormat, type ReportModel, type ReportTypeOption } from "./reports";
+import { defaultReportPeriod, reportFilename, reportsService, validateReportFilters, type ReportFilters, type ReportFormat, type ReportModel, type ReportTypeOption, type ReportJob } from "./reports";
 
-const names: Record<string, string> = { started: "Pesquisas iniciadas", completed: "Pesquisas concluídas", incomplete: "Pesquisas incompletas", completionRate: "Taxa de conclusão", satisfactionMean: "Satisfação média", npsMean: "NPS médio", npsResponses: "Respostas NPS", positivePercentage: "Avaliações positivas", ombudsmanTotal: "Manifestações", total: "Total", resolved: "Resolvidas", pending: "Pendentes", resolutionPercentage: "Taxa de resolução", complaints: "Reclamações", compliments: "Elogios", suggestionsOther: "Sugestões e outras", score: "Nota", responses: "Respostas", day: "Dia", sectorName: "Setor", name: "Nome", text: "Pergunta", mean: "Média", tickets: "Manifestações", distribution: "Distribuição de notas", evolution: "Evolução", sectors: "Setores", questions: "Perguntas", critical: "Perguntas críticas", shifts: "Turnos", status: "Situação", types: "Tipos", ombudsman: "Ouvidoria" };
+const names: Record<string, string> = { started: "Pesquisas iniciadas", completed: "Pesquisas concluídas", incomplete: "Pesquisas incompletas", completionRate: "Taxa de conclusão", satisfactionMean: "Satisfação média", npsMean: "Nota média NPS", npsResponses: "Respostas NPS", positivePercentage: "Avaliações positivas", ombudsmanTotal: "Manifestações", total: "Total", resolved: "Resolvidas", pending: "Pendentes", resolutionPercentage: "Taxa de resolução", complaints: "Reclamações", compliments: "Elogios", suggestionsOther: "Sugestões e outras", score: "Nota", responses: "Respostas", day: "Dia", sectorName: "Setor", name: "Nome", text: "Pergunta", mean: "Média", tickets: "Manifestações", distribution: "Distribuição de notas", evolution: "Evolução", sectors: "Setores", questions: "Perguntas", critical: "Perguntas críticas", shifts: "Turnos", status: "Situação", types: "Tipos", ombudsman: "Ouvidoria" };
 const label = (key: string) => names[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, letter => letter.toUpperCase());
 const value = (item: unknown): string => item === null || item === undefined ? "Indisponível" : typeof item === "boolean" ? item ? "Sim" : "Não" : typeof item === "number" ? new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(item) : Array.isArray(item) ? item.map(value).join(" · ") : typeof item === "object" ? Object.entries(item).map(([key, entry]) => `${label(key)}: ${value(entry)}`).join(" · ") : String(item);
 const message = (cause: unknown) => cause instanceof ApiError ? cause.status === 403 ? "Você não tem permissão para este relatório ou sua sessão precisa ser renovada." : cause.status === 413 ? "Relatório muito grande. Reduza o período ou selecione um setor." : cause.message : "Não foi possível consultar os relatórios. Verifique a conexão.";
@@ -26,23 +26,93 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const [filters, setFilters] = useState<ReportFilters>({ type: "general", ...defaultReportPeriod() });
   const [preview, setPreview] = useState<{ model: ReportModel; filters: ReportFilters } | null>(null);
   const [busy, setBusy] = useState<"preview" | ReportFormat | null>(null);
+  const [job, setJob] = useState<(ReportJob & { format: ReportFormat; filters: ReportFilters }) | null>(null);
+  const [pollAttempt, setPollAttempt] = useState(0);
+  const [previewJob, setPreviewJob] = useState<(ReportJob & { filters: ReportFilters }) | null>(null);
+  const [previewPollAttempt, setPreviewPollAttempt] = useState(0);
   const [error, setError] = useState("");
+  const currentFilters = useRef("");
   useEffect(() => { let active = true; Promise.all([reportsService.types(), sectorsService.list()]).then(([available, authorized]) => { if (!active) return; const permitted = available.filter(option => canManage || option.type !== "ombudsman"); setTypes(permitted); setSectors(authorized.filter(sector => !sector.deletedAt)); if (permitted.length && !permitted.some(option => option.type === "general")) setFilters(current => ({ ...current, type: permitted[0].type })); }).catch(cause => { if (active) setError(message(cause)); }); return () => { active = false; }; }, [canManage]);
+  useEffect(() => { setJob(null); }, [filters.type, filters.from, filters.to, filters.sectorId]);
+  useEffect(() => {
+    if (!job || (job.status !== "pending" && job.status !== "processing")) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void reportsService.jobStatus(job.jobId).then(status => {
+        if (active) setJob(current => current?.jobId === status.jobId ? { ...current, ...status } : current);
+      }).catch(cause => { if (active) { setError(message(cause)); setPollAttempt(current => current + 1); } });
+    }, 5000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [job, pollAttempt]);
+  useEffect(() => {
+    if (!previewJob || (previewJob.status !== "pending" && previewJob.status !== "processing")) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void reportsService.jobStatus(previewJob.jobId).then(async status => {
+        if (!active) return;
+        if (status.status === "completed") {
+          const model = await reportsService.previewResult(status.jobId);
+          if (active && currentFilters.current === JSON.stringify(previewJob.filters)) { setPreview({ model, filters: previewJob.filters }); setPreviewJob({ ...previewJob, ...status }); setBusy(null); }
+        } else if (status.status === "failed" || status.status === "expired") {
+          if (currentFilters.current !== JSON.stringify(previewJob.filters)) return;
+          setError(status.message ?? "Não foi possível gerar a prévia. Tente novamente.");
+          setPreviewJob({ ...previewJob, ...status }); setBusy(null);
+        } else setPreviewJob({ ...previewJob, ...status });
+      }).catch(cause => { if (active) { setError(message(cause)); setPreviewPollAttempt(current => current + 1); } });
+    }, 5000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [previewJob, previewPollAttempt]);
   const selectedType = types?.find(option => option.type === filters.type);
   const payload: ReportFilters = { type: filters.type, from: filters.from, to: filters.to, ...(selectedType?.filters.sectorId !== "not_applicable" && filters.sectorId ? { sectorId: filters.sectorId } : {}) };
+  const filterKey = JSON.stringify(payload);
+  currentFilters.current = filterKey;
+  useEffect(() => { setPreview(null); setPreviewJob(null); setBusy(current => current === "preview" ? null : current); }, [filterKey]);
   const validation = validateReportFilters(payload, sectors?.map(sector => sector.id) ?? []);
   const stale = preview !== null && JSON.stringify(preview.filters) !== JSON.stringify(payload);
-  const generate = async () => { if (validation || busy) { setError(validation ?? ""); return; } setBusy("preview"); setError(""); try { const model = await reportsService.preview(payload); setPreview({ model, filters: payload }); } catch (cause) { setError(message(cause)); } finally { setBusy(null); } };
-  const download = async (format: ReportFormat) => { if (validation || busy) { setError(validation ?? ""); return; } setBusy(format); setError(""); try { const file = await reportsService.download(payload, format); const url = URL.createObjectURL(file.blob); try { const link = document.createElement("a"); link.href = url; link.download = reportFilename(file.disposition, payload, format); document.body.append(link); link.click(); link.remove(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); } } catch (cause) { setError(message(cause)); } finally { setBusy(null); } };
+  const generate = async () => {
+    if (validation || busy) { setError(validation ?? ""); return; }
+    setBusy("preview"); setError(""); setPreviewJob(null);
+    const requestedFilters = filterKey;
+    try {
+      const created = await reportsService.createPreviewJob(payload);
+      if (currentFilters.current !== requestedFilters) return;
+      if (created.status === "completed") {
+        const model = await reportsService.previewResult(created.jobId);
+        if (currentFilters.current === requestedFilters) { setPreview({ model, filters: payload }); setBusy(null); }
+      } else if (created.status === "failed" || created.status === "expired") {
+        setError(created.message ?? "Não foi possível gerar a prévia. Tente novamente."); setBusy(null);
+      } else setPreviewJob({ ...created, filters: payload });
+    } catch (cause) { if (currentFilters.current === requestedFilters) { setError(message(cause)); setBusy(null); } }
+  };
+  const download = async (format: ReportFormat) => {
+    if (validation || busy || (job?.status === "pending" || job?.status === "processing")) { setError(validation ?? ""); return; }
+    setBusy(format); setError("");
+    try { const created = await reportsService.createJob(payload, format); setJob({ ...created, format, filters: payload }); }
+    catch (cause) { setError(message(cause)); } finally { setBusy(null); }
+  };
+  const saveCompleted = async () => {
+    if (!job || job.status !== "completed" || busy) return;
+    setBusy(job.format); setError("");
+    try {
+      const file = await reportsService.downloadJob(job.jobId);
+      const url = URL.createObjectURL(file.blob);
+      try { const link = document.createElement("a"); link.href = url; link.download = reportFilename(file.disposition, job.filters, job.format); document.body.append(link); link.click(); link.remove(); }
+      finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    } catch (cause) { setError(message(cause)); } finally { setBusy(null); }
+  };
   return <section className="fhdod-reports-page"><div className="fhdod-page-heading"><div><p className="eyebrow">Administração</p><h1>Relatórios</h1><p>Consulte indicadores e exporte dados do atendimento hospitalar.</p></div></div>
     {error && <Alert tone="danger">{error}</Alert>}
     {!types || !sectors ? error ? null : <LoadingState /> : <>
       <section className="fhdod-profile-card fhdod-report-config"><h2>Configurar relatório</h2><fieldset className="fhdod-report-types"><legend>Tipo de relatório</legend>{types.map(option => <label className="fhdod-report-type" key={option.type}><input type="radio" name="report-type" checked={filters.type === option.type} onChange={() => setFilters(current => ({ ...current, type: option.type, sectorId: option.filters.sectorId === "not_applicable" ? undefined : current.sectorId }))} /><strong>{option.description}</strong></label>)}</fieldset>
         <div className="fhdod-report-filters">{selectedType?.filters.sectorId !== "not_applicable" && <label>Setor<select className="form-select" value={filters.sectorId ?? ""} onChange={event => setFilters(current => ({ ...current, sectorId: event.target.value ? Number(event.target.value) : undefined }))}><option value="">{selectedType?.filters.sectorId === "required" ? "Selecione um setor" : "Todos os setores autorizados"}</option>{sectors.map(sector => <option key={sector.id} value={sector.id}>{sector.name}</option>)}</select></label>}<label>Data inicial<input className="form-control" type="date" value={filters.from} onChange={event => setFilters(current => ({ ...current, from: event.target.value }))} /></label><label>Data final<input className="form-control" type="date" value={filters.to} onChange={event => setFilters(current => ({ ...current, to: event.target.value }))} /></label><Button type="button" disabled={!!busy || !!validation} loading={busy === "preview"} onClick={() => void generate()}>Gerar prévia</Button></div>{validation && <p className="text-danger small mb-0" role="alert">{validation}</p>}
       </section>
+      {previewJob && (previewJob.status === "pending" || previewJob.status === "processing") && <Alert tone="info">Prévia em geração. A página consultará o andamento automaticamente.</Alert>}
       {stale && <Alert tone="warning">Os filtros foram alterados. A prévia abaixo pertence ao período e setor anteriores; gere outra prévia para atualizá-la.</Alert>}
       {preview ? <ReportPreview model={preview.model} filters={preview.filters} /> : <EmptyState title="Prepare seu relatório">Escolha o tipo, o setor e as datas para gerar a prévia.</EmptyState>}
-      <div className="fhdod-report-downloads"><Button type="button" variant="secondary" disabled={!!busy || !!validation || !selectedType?.formats.includes("pdf")} loading={busy === "pdf"} onClick={() => void download("pdf")}>Baixar PDF</Button><Button type="button" variant="secondary" disabled={!!busy || !!validation || !selectedType?.formats.includes("xlsx")} loading={busy === "xlsx"} onClick={() => void download("xlsx")}>Baixar Excel</Button></div>
+      {job && <Alert tone={job.status === "failed" || job.status === "expired" ? "danger" : "info"}>
+        {job.status === "pending" ? "Relatório na fila de geração." : job.status === "processing" ? "Relatório em geração." : job.status === "completed" ? "Relatório pronto para baixar." : job.message ?? "Não foi possível gerar o relatório. Solicite novamente."}
+      </Alert>}
+      <div className="fhdod-report-downloads">{job?.status === "completed" && <Button type="button" onClick={() => void saveCompleted()} disabled={!!busy}>Baixar relatório pronto</Button>}<Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("pdf")} loading={busy === "pdf"} onClick={() => void download("pdf")}>Baixar PDF</Button><Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("xlsx")} loading={busy === "xlsx"} onClick={() => void download("xlsx")}>Baixar Excel</Button></div>
     </>}
   </section>;
 }

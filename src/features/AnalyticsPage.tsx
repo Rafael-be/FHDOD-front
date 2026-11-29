@@ -6,7 +6,7 @@ import { CriticalRanking, QuestionDistribution, SatisfactionHeatmap, ShiftOvervi
 import { npsMean, satisfaction } from "./analyticsMetrics";
 import { sectorsService, type Sector } from "./sectors";
 import { analyticsService, completionIndicators, type AnalyticsDashboard, type AnalyticsFilter } from "./analytics";
-import { dashboardForShift, shiftNames, type ShiftName } from "./analyticsAggregation";
+import { shiftNames, type ShiftName } from "./analyticsAggregation";
 import { npsGroupColors, satisfactionScoreColors } from "./analyticsChartColors";
 
 const decimal = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1});
@@ -55,13 +55,13 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
   const [filter, setFilter] = useState(() => dateFilter(from, to));
   const [error, setError] = useState("");
   const scope = [userId, canManage];
+  const activeFilter: AnalyticsFilter = appliedShift ? { ...filter, shiftName: appliedShift } : filter;
   const sectors = useQuery({ queryKey: ["sectors", ...scope], queryFn: () => sectorsService.list(), retry: false, staleTime: 60000 });
-  const base = useQuery({ queryKey: ["dashboard", ...scope, filter], queryFn: ({signal}) => analyticsService.dashboard(filter, signal), retry: false, staleTime: 60000 });
-  const dashboard = useQuery({ queryKey: ["dashboard-view", ...scope, filter, appliedShift], enabled: !!base.data, queryFn: ({signal}) => appliedShift ? dashboardForShift(filter, base.data!, appliedShift, signal) : base.data!, retry: false, staleTime: 60000 });
-  const singleSector = filter.sectorId ?? null;
-  const heatmap = useQuery({ queryKey: ["analytics-heatmap", ...scope, filter], queryFn: ({signal}) => analyticsService.heatmap(filter,signal), enabled: !appliedShift, retry: false, staleTime: 60000 });
-  const distribution = useQuery({ queryKey: ["analytics-question-distribution", ...scope, filter], queryFn: ({signal}) => analyticsService.questionDistribution(filter,signal), enabled: singleSector !== null && !appliedShift, retry: false, staleTime: 60000 });
-  const critical = useQuery({ queryKey: ["analytics-critical", ...scope, filter, criticalLimit], queryFn: ({signal}) => analyticsService.criticalQuestions(filter,criticalLimit,signal), enabled: !appliedShift, retry: false, staleTime: 60000 });
+  const dashboard = useQuery({ queryKey: ["dashboard", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.dashboard(activeFilter, signal), retry: false, staleTime: 60000 });
+  const singleSector = activeFilter.sectorId ?? null;
+  const heatmap = useQuery({ queryKey: ["analytics-heatmap", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.heatmap(activeFilter,signal), retry: false, staleTime: 60000 });
+  const distribution = useQuery({ queryKey: ["analytics-question-distribution", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.questionDistribution(activeFilter,signal), enabled: singleSector !== null, retry: false, staleTime: 60000 });
+  const critical = useQuery({ queryKey: ["analytics-critical", ...scope, activeFilter, criticalLimit], queryFn: ({signal}) => analyticsService.criticalQuestions(activeFilter,criticalLimit,signal), retry: false, staleTime: 60000 });
   const apply = (event: FormEvent) => {
     event.preventDefault();
     const period = dateFilter(from, to);
@@ -98,7 +98,6 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
     </form>
     {error && <Alert tone="danger">{error}</Alert>}
     {sectors.isError && <Alert tone="danger">{sectors.error.message}</Alert>}
-    {base.isError && <Alert tone="danger">{base.error.message} <button onClick={() => void base.refetch()}>Tentar novamente</button></Alert>}
     {dashboard.isError && <Alert tone="danger">{dashboard.error.message} <button onClick={() => void dashboard.refetch()}>Tentar novamente</button></Alert>}
     {dashboard.isPending && <LoadingState />}
     {data && <>
