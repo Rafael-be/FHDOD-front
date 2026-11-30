@@ -18,7 +18,7 @@ const report = (started=100, complete=70, shifts: AnalyticsDashboard["shifts"] =
   questions:[],sectors:[{sector_id:2,started,complete}],daily:[{day:"2026-11-01",started,complete}],dailyAnswers:[],distribution:[],ombudsman:[],teamAttributionAvailable:false,responseRate:null,privacyNotice:"",timeZone:"America/Sao_Paulo",
 });
 async function render(canManage = false) {
-  if (!vi.isMockFunction(analyticsService.heatmap)) vi.spyOn(analyticsService,"heatmap").mockResolvedValue([]);
+  if (!vi.isMockFunction(analyticsService.dropouts)) vi.spyOn(analyticsService,"dropouts").mockResolvedValue([]);
   if (!vi.isMockFunction(analyticsService.questionDistribution)) vi.spyOn(analyticsService,"questionDistribution").mockResolvedValue({sectorId:2,formVersionId:40,questions:[]});
   if (!vi.isMockFunction(analyticsService.criticalQuestions)) vi.spyOn(analyticsService,"criticalQuestions").mockResolvedValue({minimumResponses:5,items:[]});
   const container=document.createElement("div"),root=createRoot(container),client=new QueryClient();
@@ -33,13 +33,13 @@ const change=async(select:HTMLSelectElement,value:string)=>{await act(async()=>{
 
 it("restaura select nativo de setor, gráfico de um dia e séries 100/70", async()=>{
   vi.spyOn(sectorsService,"list").mockResolvedValue([{id:2,name:"Internação",code:"INT",deletedAt:null},{id:4,name:"Pronto Atendimento",code:"PA",deletedAt:null}]);
-  const dashboard=vi.spyOn(analyticsService,"dashboard").mockResolvedValue(report());
+  const dashboard=vi.spyOn(analyticsService,"overview").mockResolvedValue({consolidated:report(),sectors:[]});
   const {container,cleanup}=await render(true);
   try {
     const sector=container.querySelector("#analytics-sector") as HTMLSelectElement;
     const shift=container.querySelector("#analytics-shift") as HTMLSelectElement;
-    expect(sector.multiple).toBe(false);
-    expect([...sector.options].map(option=>option.text)).toEqual(["Todos os autorizados","Internação","Pronto Atendimento"]);
+    expect(sector.multiple).toBe(true);
+    expect([...sector.options].map(option=>option.text)).toEqual(["Internação","Pronto Atendimento"]);
     expect([...shift.options].map(option=>option.text)).toEqual(["Todos os turnos","Madrugada","Dia","Noite"]);
     expect(container.textContent).toContain("Taxa de conclusão: 70%");
     expect(container.textContent).toContain("Nota média NPSIndisponível");
@@ -59,7 +59,7 @@ it("restaura select nativo de setor, gráfico de um dia e séries 100/70", async
     expect(dashboard.mock.lastCall?.[0]).toMatchObject({sectorId:2});
     await vi.waitFor(() => expect(container.textContent).toContain("Distribuição por pergunta do formulário vigente"));
     await change(sector,""); await apply(container);
-    expect(sector.value).toBe("");
+    expect(sector.selectedOptions).toHaveLength(0);
     expect(container.textContent).not.toContain("Distribuição por pergunta do formulário vigente");
     expect(container.textContent).toContain("Pesquisas completas por setor");
   } finally {await cleanup();}
@@ -67,17 +67,17 @@ it("restaura select nativo de setor, gráfico de um dia e séries 100/70", async
 
 it("envia shiftName em uma única consulta e combina filtro de setor", async()=>{
   vi.spyOn(sectorsService,"list").mockResolvedValue([{id:2,name:"Internação",code:"INT",deletedAt:null},{id:4,name:"Pronto Atendimento",code:"PA",deletedAt:null}]);
-  const dashboard=vi.spyOn(analyticsService,"dashboard").mockImplementation(async filter=>{
+  const dashboard=vi.spyOn(analyticsService,"overview").mockImplementation(async filter=>{
     if (filter.shiftName==="Madrugada" && filter.sectorId===2) {
-      return report(30,20,[{id:10,name:"Madrugada",sector_id:2,completed:20,percentage:100}]);
+      return {consolidated:report(30,20,[{id:10,name:"Madrugada",sector_id:2,completed:20,percentage:100}]),sectors:[]};
     }
     if (filter.shiftName==="Madrugada") {
-      return report(50,30,[
+      return {consolidated:report(50,30,[
         {id:10,name:"Madrugada",sector_id:2,completed:20,percentage:67},
         {id:13,name:"Madrugada",sector_id:4,completed:10,percentage:33},
-      ]);
+      ]),sectors:[]};
     }
-    return report();
+    return {consolidated:report(),sectors:[]};
   });
   const {container,cleanup}=await render();
   try {
@@ -96,11 +96,29 @@ it("envia shiftName em uma única consulta e combina filtro de setor", async()=>
 
 it("mostra falha da API sem indicadores antigos", async()=>{
   vi.spyOn(sectorsService,"list").mockResolvedValue([{id:2,name:"Internação",code:"INT",deletedAt:null}]);
-  vi.spyOn(analyticsService,"dashboard").mockRejectedValue(new Error("Falha da API de indicadores"));
+  vi.spyOn(analyticsService,"overview").mockRejectedValue(new Error("Falha da API de indicadores"));
   const {container,cleanup}=await render();
   try {
     expect(container.textContent).toContain("Falha da API de indicadores");
     expect(container.textContent).not.toContain("Visão geral");
+  } finally {await cleanup();}
+});
+
+it("envia múltiplos setores e exibe o consolidado e a comparação fornecidos pela API", async()=>{
+  vi.spyOn(sectorsService,"list").mockResolvedValue([{id:2,name:"Internação",code:"INT",deletedAt:null},{id:4,name:"Emergência",code:"EME",deletedAt:null}]);
+  const overview=vi.spyOn(analyticsService,"overview").mockResolvedValue({
+    consolidated:{...report(),satisfaction:{responses:20,mean:4.2,positivePercentage:80},nps:{responses:10,promoters:5,passives:3,detractors:2,value:30}},
+    sectors:[{sectorId:2,satisfactionMean:4,npsMean:8,npsScore:20,positivePercentage:75,completionRate:70,responses:12,npsResponses:6,started:10,completed:7},{sectorId:4,satisfactionMean:4.5,npsMean:9,npsScore:40,positivePercentage:85,completionRate:90,responses:8,npsResponses:4,started:10,completed:9}],
+  });
+  const {container,cleanup}=await render(true);
+  try {
+    const sector=container.querySelector("#analytics-sector") as HTMLSelectElement;
+    await act(async()=>{sector.options[0].selected=true;sector.options[1].selected=true;sector.dispatchEvent(new Event("change",{bubbles:true}));});
+    await apply(container);
+    expect(overview.mock.lastCall?.[0]).toMatchObject({sectorIds:[2,4]});
+    expect(container.textContent).toContain("Satisfação média4,2 / 5");
+    expect(container.textContent).toContain("NPS consolidado30");
+    expect(container.textContent).toContain("Emergência4,5408");
   } finally {await cleanup();}
 });
 
