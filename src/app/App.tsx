@@ -21,6 +21,7 @@ import { OmbudsmanPage, PublicOmbudsmanPage } from "../features/ombudsman/Ombuds
 import { HomeSurveysPage } from "../features/home-surveys/HomeSurveysPage";
 import { PublicHomeSurveyPage } from "../features/home-surveys/PublicHomeSurveyPage";
 import { FhdodLogo } from "../components/branding/FhdodLogo";
+import { useNotifications } from "../features/ombudsman/useNotifications";
 
 let currentPath = window.location.pathname;
 function usePath() {
@@ -50,8 +51,9 @@ function AccountQueries({ children }: { children: ReactNode }) {
 
 function AuthenticatedApp() {
   const { path, navigate } = usePath(); const { logout, user } = useAuth();
+  const notifications = useNotifications(user?.id, user?.role === "superuser" && !user.mustChangePassword, path);
   const signOut = async () => { await logout(); navigate("/entrar"); };
-  const shell = (content: ReactNode) => <AppLayout currentPath={path} onNavigate={navigate} onLogout={() => { void signOut(); }} canManage={user?.role === "superuser"}>{content}</AppLayout>;
+  const shell = (content: ReactNode) => <AppLayout currentPath={path} onNavigate={navigate} onLogout={() => { void signOut(); }} canManage={user?.role === "superuser"} unseenCount={notifications.state.data?.unseenCount}>{content}{notifications.toast && <div className="fhdod-toast" role="status" aria-live="polite">{notifications.toast}</div>}</AppLayout>;
   useEffect(() => { if (user?.mustChangePassword && path !== "/trocar-senha-temporaria") navigate("/trocar-senha-temporaria"); }, [navigate, path, user?.mustChangePassword]);
   if (!user) return <main className="fhdod-auth-page"><ErrorState /></main>;
   if (user.mustChangePassword && path !== "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;

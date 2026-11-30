@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/ui/Button";
 import { Alert, EmptyState, LoadingState } from "../../components/ui/Feedback";
 import { BaseModal } from "../../components/ui/BaseModal";
@@ -54,6 +55,9 @@ export function PublicOmbudsmanPage({ sectorId: routeSectorId, sectorName: suppl
 }
 
 export function OmbudsmanPage() {
+  const queryClient = useQueryClient();
+  const notification = useQuery({ queryKey: ["ombudsman-preferences"], queryFn: ombudsmanService.notifications, retry: false });
+  const [savingPreference, setSavingPreference] = useState(false);
   const [page, setPage] = useState<TicketPage | null>(null); const [sectors, setSectors] = useState<Sector[]>([]);
   const [sectorId, setSectorId] = useState(""); const [type, setType] = useState(""); const [status, setStatus] = useState("");
   const [pageNumber, setPageNumber] = useState(1); const [selected, setSelected] = useState<Ticket | null>(null);
@@ -73,6 +77,7 @@ export function OmbudsmanPage() {
     catch (cause) { handleError(cause); } finally { setBusy(false); }
   };
   useEffect(() => { void load(1); sectorsService.list().then(setSectors).catch(() => undefined); }, []);
+  useEffect(() => { const update = () => { void load(); if (selected) void detail(selected.id); }; window.addEventListener("fhdod:ombudsman-updated", update); return () => window.removeEventListener("fhdod:ombudsman-updated", update); });
   const detail = async (id: number) => { try { setSelected(await ombudsmanService.get(id)); } catch (cause) { handleError(cause); } };
   const update = async (next: TicketStatus) => {
     if (!selected || !window.confirm(`Alterar status para ${statuses[next]}?`)) return;
@@ -86,6 +91,7 @@ export function OmbudsmanPage() {
     <div className="d-flex flex-wrap gap-2">{nextStatuses[selected.status].filter((next) => next !== "contact_attempt" || Boolean(selected.phone)).map((next) => <Button key={next} type="button" variant="secondary" disabled={busy} onClick={() => { void update(next); }}>{statuses[next]}</Button>)}</div>
   </>;
   return <section><div className="fhdod-page-heading"><div><p className="eyebrow">Administração</p><h1>Ouvidoria</h1><p>Consulte manifestações e acompanhe o atendimento.</p></div></div>
+    {notification.data && <label className="fhdod-choice-option mb-3"><input type="checkbox" checked={notification.data.toastsEnabled} disabled={savingPreference} onChange={event => { const enabled = event.target.checked; setSavingPreference(true); void ombudsmanService.setToastsEnabled(enabled).then(value => { queryClient.setQueryData(["ombudsman-preferences"], value); queryClient.setQueriesData({ queryKey: ["ombudsman-notifications"] }, value); }).catch(handleError).finally(() => setSavingPreference(false)); }} /> Ativar notificações na tela</label>}
     {error && <Alert tone="danger">{error}</Alert>}
     <form className="fhdod-profile-card mb-3 d-flex flex-wrap gap-2 align-items-end" onSubmit={(event) => { event.preventDefault(); void load(1); }}>
       <label>Setor<select className="form-select" value={sectorId} onChange={(event) => setSectorId(event.target.value)}><option value="">Todos</option>{sectors.map((sector) => <option value={sector.id} key={sector.id}>{sector.name}</option>)}</select></label>

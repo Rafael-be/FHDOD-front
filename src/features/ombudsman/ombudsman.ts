@@ -9,6 +9,8 @@ export interface Ticket {
 }
 export interface TicketPage { items: Ticket[]; page: number; pageSize: number; total: number }
 export interface TicketFilters { sectorId?: number; ticketType?: TicketType; status?: TicketStatus; page?: number; pageSize?: number }
+export interface NotificationState { unseenCount: number; toastsEnabled: boolean }
+export interface NotificationEvent { type: "ombudsman.recovery" | "ombudsman.new" | "ombudsman.updated"; count: number; unseenCount?: number; grouped: boolean; recovery: boolean; toastsEnabled: boolean }
 export const MAX_PUBLIC_MESSAGE_LENGTH = 300;
 export function formatPhone(value: string): string {
   const digits = value.replace(/\D/g, "").slice(0, 11);
@@ -21,6 +23,9 @@ export function phonePayload(value: string): string | undefined {
   return digits || undefined;
 }
 export const ombudsmanService = {
+  notifications() { return api.request<NotificationState>("/api/ombudsman/notifications"); },
+  markSeen() { return api.request<NotificationState>("/api/ombudsman/notifications/seen", { method: "POST" }); },
+  setToastsEnabled(toastsEnabled: boolean) { return api.request<NotificationState>("/api/ombudsman/notifications/preferences", { method: "PUT", body: { toastsEnabled } }); },
   create(input: { sectorId: number; ticketType: TicketType; body: string; phone?: string; policyAccepted: true }) {
     return api.request<{ id: number; status: TicketStatus }>("/api/public/ombudsman/tickets", { method: "POST", body: input, csrf: false, refreshOnUnauthorized: false });
   },
