@@ -48,9 +48,16 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
       formDraftService.history(sectorId), questionsService.catalog(sectorId),
       sectorsService.list(),
     ]);
+    const catalogItems = [...available.items];
+    let loadedPage = available.page;
+    while (catalogItems.length < available.total) {
+      const next = await questionsService.catalog(sectorId, ++loadedPage);
+      if (!next.items.length) break;
+      catalogItems.push(...next.items);
+    }
     const normalizedItems = normalizeDraftItems(state.items);
     setDraft(state); setSector(sectors.find((item) => item.id === sectorId) ?? null); setAllSectors(sectors); setItems(normalizedItems); setReadiness(ready); setReadinessKey(readinessFingerprint(state.revision, normalizedItems)); setVersions(history);
-    setCatalog(available.items.filter((item) => !item.deletedAt)); setCatalogPage(1); setCatalogTotal(available.total);
+    setCatalog(catalogItems.filter((item) => !item.deletedAt)); setCatalogPage(loadedPage); setCatalogTotal(available.total);
     setDirty(false); setConflict(false);
   }, [sectorId]);
   useEffect(() => { load().catch((cause) => setError(errorMessage(cause))); }, [load]);
