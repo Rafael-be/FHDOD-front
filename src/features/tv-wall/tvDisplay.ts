@@ -3,7 +3,7 @@ import { api } from "../../services/http";
 export type Indicator = { id: "completionRate" | "nps"; value: number | null } |
   { id: "npsGroups"; value: { promoters: number; passives: number; detractors: number } | null };
 
-interface Display { periodDays: number; refreshSeconds: number; indicators: Indicator[] }
+export interface Display { periodDays: number; refreshSeconds: number; indicators: Indicator[] }
 
 const integer = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
@@ -28,13 +28,17 @@ function publicIndicator(input: unknown): Indicator {
   throw invalid();
 }
 
-export async function loadPublicDisplay(signal: AbortSignal): Promise<Display> {
-  const result = await api.request<unknown>("/api/public/tv-wall", {
-    signal, credentials: "omit", refreshOnUnauthorized: false, cache: "no-store",
-  });
+export function parsePublicDisplay(result: unknown): Display {
   if (!object(result) || !integer(result.periodDays, 1, 90) || !integer(result.refreshSeconds, 30, 3600)
     || !Array.isArray(result.indicators) || result.indicators.length > 3) throw invalid();
   const indicators = result.indicators.map(publicIndicator);
   if (new Set(indicators.map(item => item.id)).size !== indicators.length) throw invalid();
   return {periodDays: result.periodDays, refreshSeconds: result.refreshSeconds, indicators};
+}
+export async function loadPublicDisplay(signal: AbortSignal, sectorIds?: number[]): Promise<Display> {
+  const query = sectorIds?.length ? `?sectorIds=${sectorIds.join(",")}` : "";
+  const result = await api.request<unknown>(`/api/public/tv-wall${query}`, {
+    signal, credentials: "omit", refreshOnUnauthorized: false, cache: "no-store",
+  });
+  return parsePublicDisplay(result);
 }
