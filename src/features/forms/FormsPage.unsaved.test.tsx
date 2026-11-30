@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { FormsPage } from "./FormsPage";
 import { formDraftService } from "./formDraft";
@@ -20,7 +21,8 @@ it("confirma antes de trocar de setor quando o formulário tem alterações loca
   vi.spyOn(questionsService, "catalog").mockResolvedValue({ items: [], page: 1, pageSize: 100, total: 0 });
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<FormsPage />));
+  const client = new QueryClient();
+  await act(async () => root.render(<QueryClientProvider client={client}><FormsPage /></QueryClientProvider>));
   const select = host.querySelector<HTMLSelectElement>(".fhdod-sector-selector select")!;
   await act(async () => { const input = host.querySelector<HTMLTextAreaElement>("#new-sector-question")!; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Nova pergunta"); input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Adicionar ao rascunho")!.click(); });
@@ -35,4 +37,5 @@ it("confirma antes de trocar de setor quando o formulário tem alterações loca
   expect(select.value).toBe("2");
   expect(host.textContent).toContain("Setor selecionado: Emergência");
   await act(async () => root.unmount());
+  client.clear();
 });
