@@ -13,7 +13,7 @@ const decimal = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1});
 const integer = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 0});
 const format = (value: number | null, digits = 1) => value === null ? "Indisponível" : (digits ? decimal : integer).format(value);
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-const monthStart = () => `${today().slice(0, 7)}-01`;
+const defaultStart = () => new Date(Date.parse(`${today()}T00:00:00Z`) - 29 * 86400000).toISOString().slice(0, 10);
 
 function Card({ label, value, priority = false }: { label: string; value: string; priority?: boolean }) {
   return <article className="fhdod-profile-card fhdod-kpi" data-priority={priority ? "high" : "normal"}><small>{label}</small><strong>{value}</strong></article>;
@@ -46,9 +46,9 @@ function dateFilter(from: string, to: string): AnalyticsFilter {
   };
 }
 export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userId: number }) {
-  const [from, setFrom] = useState(monthStart);
+  const [from, setFrom] = useState(defaultStart);
   const [to, setTo] = useState(today);
-  const [sectorIds, setSectorIds] = useState<number[]>([]);
+  const [sectorId, setSectorId] = useState("");
   const [shift, setShift] = useState<"" | ShiftName>("");
   const [appliedShift, setAppliedShift] = useState<"" | ShiftName>("");
   const [criticalLimit, setCriticalLimit] = useState<3 | 5>(5);
@@ -58,7 +58,7 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
   const activeFilter: AnalyticsFilter = appliedShift ? { ...filter, shiftName: appliedShift } : filter;
   const sectors = useQuery({ queryKey: ["sectors", ...scope], queryFn: () => sectorsService.list(), retry: false, staleTime: 60000 });
   const overview = useQuery({ queryKey: ["analytics-overview", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.overview(activeFilter, signal), retry: false, staleTime: 60000 });
-  const singleSector = activeFilter.sectorId ?? (activeFilter.sectorIds?.length === 1 ? activeFilter.sectorIds[0] : null);
+  const singleSector = activeFilter.sectorId ?? null;
   const heatmap = { isPending: overview.isPending, isError: overview.isError, error: overview.error, data: overview.data?.sectors };
   const dropouts = useQuery({ queryKey: ["analytics-dropouts", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.dropouts(activeFilter, signal), retry: false, staleTime: 60000 });
   const distribution = useQuery({ queryKey: ["analytics-question-distribution", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.questionDistribution(activeFilter,signal), enabled: singleSector !== null, retry: false, staleTime: 60000 });
@@ -72,13 +72,13 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
       return;
     }
     setError("");
-    setFilter({ ...period, ...(sectorIds.length === 1 ? { sectorId: sectorIds[0] } : sectorIds.length > 1 ? { sectorIds: [...sectorIds].sort((a, b) => a - b) } : {}) });
+    setFilter({ ...period, sectorId: Number(sectorId) || undefined });
     setAppliedShift(shift);
   };
   const available = Array.from(new Map((sectors.data ?? []).filter((sector: Sector) => !sector.deletedAt).map((sector: Sector) => [sector.id, sector])).values());
   const names = new Map(available.map((sector) => [sector.id, sector.name]));
   const name = (id: number) => names.get(id) ?? `Setor ${id}`;
-  const selected = filter.sectorIds ?? (filter.sectorId ? [filter.sectorId] : [...names.keys()]);
+  const selected = filter.sectorId ? [filter.sectorId] : [...names.keys()];
   const data = overview.isError ? undefined : overview.data?.consolidated;
   const completion = data ? completionIndicators(data) : null;
 
@@ -92,7 +92,7 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
     <form className="fhdod-profile-card fhdod-filter-panel row g-3 align-items-end" onSubmit={apply}>
       <div className="col-12 col-md-6 col-xl-2"><label className="form-label" htmlFor="analytics-from">De</label><input id="analytics-from" className="form-control" type="date" value={from} onChange={event => setFrom(event.target.value)} required /></div>
       <div className="col-12 col-md-6 col-xl-2"><label className="form-label" htmlFor="analytics-to">Até</label><input id="analytics-to" className="form-control" type="date" value={to} onChange={event => setTo(event.target.value)} required /></div>
-      <div className="col-12 col-md-6 col-xl-3"><label className="form-label" htmlFor="analytics-sector">Setores</label><select id="analytics-sector" className="form-select" multiple size={Math.min(4, Math.max(2, available.length))} value={sectorIds.map(String)} onChange={event => setSectorIds(Array.from(event.target.selectedOptions, option => Number(option.value)))} aria-describedby="analytics-sector-hint">{available.map(sector => <option key={sector.id} value={sector.id}>{sector.name}</option>)}</select><small id="analytics-sector-hint">Nenhum selecionado: todos os autorizados. Use Ctrl para selecionar vários.</small></div>
+      <div className="col-12 col-md-6 col-xl-3"><label className="form-label" htmlFor="analytics-sector">Setor</label><select id="analytics-sector" className="form-select" value={sectorId} onChange={event => setSectorId(event.target.value)}><option value="">Todos os autorizados</option>{available.map(sector => <option key={sector.id} value={sector.id}>{sector.name}</option>)}</select></div>
       <div className="col-12 col-md-6 col-xl-3"><label className="form-label" htmlFor="analytics-shift">Turno</label><select id="analytics-shift" className="form-select" value={shift} onChange={event => setShift(event.target.value as "" | ShiftName)}><option value="">Todos os turnos</option>{shiftNames.map(label => <option key={label} value={label}>{label}</option>)}</select></div>
       <div className="col-12 col-xl-2"><Button type="submit">Aplicar</Button></div>
     </form>
