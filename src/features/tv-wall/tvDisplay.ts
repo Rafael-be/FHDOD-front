@@ -1,7 +1,8 @@
 import { api } from "../../services/http";
 
-export type Indicator = { id: "completionRate" | "nps"; value: number | null } |
-  { id: "npsGroups"; value: { promoters: number; passives: number; detractors: number } | null };
+export type IndicatorStatus = "available" | "no_data" | "privacy_suppressed" | "legacy_unavailable";
+export type Indicator = { id: "completionRate" | "nps"; value: number | null; status: IndicatorStatus } |
+  { id: "npsGroups"; value: { promoters: number; passives: number; detractors: number } | null; status: IndicatorStatus };
 
 export interface Display { periodDays: number; refreshSeconds: number; indicators: Indicator[] }
 
@@ -12,16 +13,19 @@ const invalid = () => new Error("O servidor retornou um painel inválido.");
 
 function publicIndicator(input: unknown): Indicator {
   if (!object(input)) throw invalid();
-  const {id, value} = input;
+  const {id, value, status} = input;
+  if (status !== undefined && status !== "available" && status !== "no_data" && status !== "privacy_suppressed") throw invalid();
+  const resolvedStatus: IndicatorStatus = status ?? (value === null ? "legacy_unavailable" : "available");
+  if ((resolvedStatus === "available") !== (value !== null)) throw invalid();
   if (id === "nps" || id === "completionRate") {
-    if (value === null || integer(value, id === "nps" ? -100 : 0, 100)) return {id, value};
+    if (value === null || integer(value, id === "nps" ? -100 : 0, 100)) return {id, value, status: resolvedStatus};
   }
   if (id === "npsGroups") {
-    if (value === null) return {id, value};
+    if (value === null) return {id, value, status: resolvedStatus};
     if (object(value)) {
       const {promoters, passives, detractors} = value;
       if (integer(promoters, 0, 100) && integer(passives, 0, 100) && integer(detractors, 0, 100)) {
-        return {id, value: {promoters, passives, detractors}};
+        return {id, value: {promoters, passives, detractors}, status: resolvedStatus};
       }
     }
   }

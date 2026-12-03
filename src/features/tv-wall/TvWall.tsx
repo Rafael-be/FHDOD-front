@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Alert, LoadingState } from "../../components/ui/Feedback";
 import { Button } from "../../components/ui/Button";
@@ -15,22 +15,50 @@ const configPath = "/api/tv-wall/config";
 function Tiles({ indicators, preview = false }: {indicators: Indicator[]; preview?: boolean}) {
   return <div className="wall-tiles">{indicators.map(item => <article className="wall-tile" key={item.id}>
     <h2>{titles[item.id]}</h2>
-    {item.value === null ? <p>{preview ? "Pré-visualização" : "Indisponível"}</p> : item.id === "npsGroups" ?
+    {item.value === null ? <p className="wall-tile-state">{preview ? "Pré-visualização" : item.status === "no_data" ? "Sem dados no período" : item.status === "privacy_suppressed" ? "Dados insuficientes para exibição" : "Indisponível"}</p> : item.id === "npsGroups" ?
       <div className="wall-bars" role="img" aria-label="Distribuição das classificações NPS"><dl>{[["Promotores", item.value.promoters, "promoters"], ["Neutros", item.value.passives, "passives"], ["Detratores", item.value.detractors, "detractors"]].map(([label, value, kind]) =>
         <div className={`wall-bar wall-bar--${kind}`} key={label}><dt>{label}</dt><dd><span style={{width: `${value}%`}} /><strong>{value}%</strong></dd></div>)}</dl></div> :
       <strong>{item.value}{item.id === "completionRate" && "%"}</strong>}
   </article>)}</div>;
 }
 
+function WallSectorSelector({ ids, names, selected, onChange }: { ids: number[]; names: Map<number, string>; selected: number[]; onChange: (ids: number[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setOpen(false); root.current?.querySelector("button")?.focus(); } };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  const label = selected.length === 0 ? "Visão geral" : selected.length === 1 ? names.get(selected[0]) ?? `Setor ${selected[0]}` : `${selected.length} setores`;
+  return <div className="wall-sector-selector" ref={root}>
+    <span id="wall-sector-label">Setores exibidos</span>
+    <Button type="button" variant="secondary" className="wall-sector-trigger" aria-labelledby="wall-sector-label wall-sector-value" aria-expanded={open} aria-controls="wall-sector-options" onClick={() => setOpen(value => !value)}><span id="wall-sector-value">{label}</span><span className="wall-sector-chevron" aria-hidden="true" /></Button>
+    {open && <div id="wall-sector-options" className="wall-sector-options" role="group" aria-label="Filtrar indicadores por setor">
+      <button type="button" className="wall-sector-general" aria-current={selected.length === 0 ? "true" : undefined} onClick={() => { onChange([]); setOpen(false); }}>Visão geral · setores publicados</button>
+      <div className="wall-sector-list">{ids.map(id => <label className="wall-sector-option" key={id}><input type="checkbox" checked={selected.includes(id)} onChange={() => onChange(selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id])} /><span>{names.get(id) ?? `Setor ${id}`}</span></label>)}</div>
+    </div>}
+  </div>;
+}
+
 export function TvWall() {
   const {status, user} = useAuth();
   const [fullscreenError, setFullscreenError] = useState(false);
-  const [live, setLive] = useState<Display>();
-  const [connectionError, setConnectionError] = useState(false);
+  const [live, setLive] = useState<{ key: string; display: Display }>();
+  const [connectionErrorKey, setConnectionErrorKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const config = useQuery({queryKey: ["tv-wall-public-filter-config", user?.id], queryFn: () => api.request<Settings>(configPath), enabled: status === "authenticated" && user?.role === "superuser", retry: false});
+  const sectors = useQuery({queryKey: ["tv-wall-sector-names", user?.id], queryFn: () => sectorsService.list(), enabled: status === "authenticated" && user?.role === "superuser" && !!config.data, retry: false, staleTime: 60000});
   const allowedIds = config.data?.sectorIds ?? [];
   const validSelection = selectedIds.length === 0 || selectedIds.every(id => allowedIds.includes(id));
+  const selectionKey = selectedIds.join(",");
+  const currentLive = live?.key === selectionKey ? live.display : undefined;
+  const connectionError = connectionErrorKey === selectionKey;
+  const sectorNames = new Map((Array.isArray(sectors.data) ? sectors.data : []).map(item => [item.id, item.name]));
+  useEffect(() => { if (config.data && !validSelection) setSelectedIds(ids => ids.filter(id => config.data!.sectorIds.includes(id))); }, [config.data, validSelection]);
   useEffect(() => {
     if (status !== "anonymous" && status !== "unavailable" && status !== "authenticated") return;
     if (typeof EventSource === "undefined") return;
@@ -38,24 +66,29 @@ export function TvWall() {
     const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
     const query = selectedIds.length ? `?sectorIds=${selectedIds.join(",")}` : "";
     const source = new EventSource(`${base}/api/public/tv-wall/events${query}`);
+    const fail = () => {
+      setConnectionErrorKey(selectionKey);
+      setLive(current => current?.key === selectionKey ? undefined : current);
+    };
     source.addEventListener("indicators", event => {
-      try { setLive(parsePublicDisplay(JSON.parse((event as MessageEvent).data))); setConnectionError(false); }
-      catch { setConnectionError(true); }
+      try { setLive({ key: selectionKey, display: parsePublicDisplay(JSON.parse((event as MessageEvent).data)) }); setConnectionErrorKey(null); }
+      catch { fail(); }
     });
-    source.addEventListener("refresh-error", () => setConnectionError(true));
-    source.onerror = () => setConnectionError(true);
-    return () => { source.close(); setLive(undefined); };
-  }, [status, selectedIds, validSelection]);
+    source.addEventListener("refresh-error", fail);
+    source.onerror = fail;
+    return () => { source.close(); };
+  }, [status, selectionKey, validSelection]);
   const wall = useQuery({
-    queryKey: ["public-tv-wall", selectedIds],
+    queryKey: ["public-tv-wall", selectionKey],
     queryFn: ({signal}) => loadPublicDisplay(signal, selectedIds),
-    enabled: status !== "checking" && !live && (typeof EventSource === "undefined" || connectionError),
+    enabled: status !== "checking" && validSelection && !currentLive && (typeof EventSource === "undefined" || connectionError),
     retry: false, staleTime: 60000,
-    refetchInterval: typeof EventSource === "undefined" ? 60000 : false,
+    refetchInterval: typeof EventSource === "undefined" || connectionError ? query => ((query.state.data as Display | undefined)?.refreshSeconds ?? 60) * 1000 : false,
   });
+  const display = currentLive ?? (validSelection ? wall.data : undefined);
   const rateLimited = wall.error instanceof ApiError && (wall.error.status === 429 || wall.error.code === "TV_WALL_RATE_LIMITED");
   return <main className="tv-wall">
-    <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{(status === "anonymous" || status === "unavailable") && (live ?? wall.data) && <p>Últimos {(live ?? wall.data)!.periodDays} dias completos · atualização automática</p>}</div>
+    <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{display && <p>Últimos {display.periodDays} dias completos · atualização automática</p>}</div>
       {document.fullscreenEnabled && <button onClick={async () => {
         try {
           if (document.fullscreenElement) await document.exitFullscreen();
@@ -64,11 +97,10 @@ export function TvWall() {
         } catch {setFullscreenError(true);}
       }}>Alternar tela cheia</button>}</header>
     {fullscreenError && <p role="status">Tela cheia indisponível neste navegador.</p>}
-    {connectionError && <p role="status">Conexão ao vivo interrompida. Reconectando…</p>}
-    {config.data && <label className="form-label">Setores exibidos<select className="form-select" multiple size={Math.min(4, Math.max(2, allowedIds.length))} value={selectedIds.map(String)} onChange={event => setSelectedIds(Array.from(event.target.selectedOptions, option => Number(option.value)))}>{allowedIds.map(id => <option key={id} value={id}>Setor {id}</option>)}</select><small>Nenhum selecionado: visão geral autorizada.</small></label>}
+    {config.data && allowedIds.length > 0 && <WallSectorSelector ids={allowedIds} names={sectorNames} selected={selectedIds} onChange={ids => { setConnectionErrorKey(null); setSelectedIds(ids); }} />}
     {status === "checking" && <LoadingState/>}
     {status === "unavailable" && <p role="alert">Não foi possível verificar a sessão administrativa. Exibindo somente o painel público.</p>}
-    {status !== "checking" && <>{wall.isPending && !live && <LoadingState/>}{wall.isError && !live && <p role="alert">{rateLimited ? "Atualização temporariamente limitada." : "Falha ao atualizar os indicadores. Aguarde a reconexão."}</p>}{(live ?? wall.data) && ((live ?? wall.data)!.indicators.length ? <Tiles indicators={(live ?? wall.data)!.indicators}/> : <p>Nenhum indicador publicado.</p>)}</>}
+    {status !== "checking" && <>{wall.isPending && !display && <LoadingState/>}{(connectionError || wall.isError) && <p role="alert">{rateLimited ? "Atualização temporariamente limitada." : "Não foi possível atualizar os indicadores"}</p>}{display && (display.indicators.length ? <Tiles indicators={display.indicators}/> : <p>Nenhum indicador publicado.</p>)}</>}
   </main>;
 }
 
@@ -110,7 +142,7 @@ export function TvWallConfig({userId}: {userId: number}) {
     {save.isError && <Alert tone="danger">{save.error.message}</Alert>}
     {save.isSuccess && <Alert tone="success">Configuração salva.</Alert>}
     <h2 className="mt-3">Pré-visualização da composição</h2>
-    {settings.indicators.length ? <Tiles preview indicators={settings.indicators.map(id => ({id,value:null}))}/> : <p>Exibição desativada.</p>}
+    {settings.indicators.length ? <Tiles preview indicators={settings.indicators.map(id => ({id,value:null,status:"no_data"}))}/> : <p>Exibição desativada.</p>}
     <a href="/tv-wall" target="_blank" rel="noreferrer">Abrir TV pública</a>
   </section>;
 }

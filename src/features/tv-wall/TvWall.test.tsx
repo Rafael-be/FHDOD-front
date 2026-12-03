@@ -4,7 +4,7 @@ import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {afterEach, expect, it, vi} from "vitest";
 import {TvWallConfig} from "./TvWall";
 import {analyticsService} from "../analytics/analytics";
-import {loadPublicDisplay} from "./tvDisplay";
+import {loadPublicDisplay, parsePublicDisplay} from "./tvDisplay";
 import {App} from "../../app/App";
 import {api} from "../../services/http";
 import {sectorsService} from "../sectors/sectors";
@@ -15,7 +15,7 @@ afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers()
 it("consulta apenas a rota pública sem cookies e recupera após falha no intervalo de contingência", async () => {
   vi.useFakeTimers();
   vi.spyOn(authService, "resume").mockRejectedValue(new Error("anonymous"));
-  const response = () => Response.json({data: {periodDays: 7, refreshSeconds: 30, indicators: [{id:"nps",value:-12}, {id:"npsGroups",value:{promoters:4,passives:3,detractors:3}}, {id:"completionRate",value:null}], body:"texto privado"}});
+  const response = () => Response.json({data: {periodDays: 7, refreshSeconds: 30, indicators: [{id:"nps",value:-12,status:"available"}, {id:"npsGroups",value:{promoters:4,passives:3,detractors:3},status:"available"}, {id:"completionRate",value:null,status:"no_data"}], body:"texto privado"}});
   const fetch = vi.fn().mockResolvedValueOnce(response()).mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(response());
   vi.stubGlobal("fetch", fetch);
   window.history.replaceState({}, "", "/tv-wall");
@@ -25,16 +25,16 @@ it("consulta apenas a rota pública sem cookies e recupera após falha no interv
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith("/api/public/tv-wall", expect.objectContaining({credentials:"omit"}));
   expect(host.textContent).toContain("-12");
-  expect(host.textContent).toContain("Indisponível");
+  expect(host.textContent).toContain("Sem dados no período");
   expect(host.querySelector(".tv-wall-charts")).toBeNull();
   expect(host.querySelector(".fhdod-analytics")).toBeNull();
   expect(host.textContent).not.toContain("texto privado");
-  await act(async () => vi.advanceTimersByTimeAsync(60005));
-  expect(host.textContent).toContain("Falha ao atualizar");
-  await act(async () => vi.advanceTimersByTimeAsync(60005));
+  await act(async () => vi.advanceTimersByTimeAsync(30005));
+  expect(host.textContent).toContain("Não foi possível atualizar os indicadores");
+  await act(async () => vi.advanceTimersByTimeAsync(30005));
   expect(host.textContent).toContain("-12");
   await act(async () => root.unmount());
-  await vi.advanceTimersByTimeAsync(60000);
+  await vi.advanceTimersByTimeAsync(30000);
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 it("recebe indicadores SSE e fecha a conexão ao desmontar", async () => {
@@ -50,8 +50,10 @@ it("recebe indicadores SSE e fecha a conexão ao desmontar", async () => {
   window.history.replaceState({},"","/tv-wall");
   const host=document.createElement("div"),root=createRoot(host);
   await act(async()=>root.render(<App/>));
-  await act(async()=>listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds:60,indicators:[{id:"nps",value:42}]})} as MessageEvent));
+  await act(async()=>listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds:60,indicators:[{id:"nps",value:42,status:"available"}]})} as MessageEvent));
   expect(host.textContent).toContain("42");
+  await act(async()=>listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds:60,indicators:[{id:"nps",value:null,status:"privacy_suppressed"}]})} as MessageEvent));
+  expect(host.textContent).toContain("Dados insuficientes para exibição");
   await act(async()=>root.unmount());
   expect(close).toHaveBeenCalled();
 });
@@ -89,7 +91,75 @@ it("salva a ordem pré-visualizada e os filtros carregados pela API", async () =
   client.clear();
 });
 
-it.each([{id:"ombudsman",value:"texto privado"}, {id:"nps",value:"texto privado"}, {id:"npsGroups",value:{promoters: "texto privado"}}])("rejeita dados fora do contrato público", async (indicator) => {
+it("filtra por setores publicados, usa nomes reais e troca a conexão SSE", async () => {
+  vi.spyOn(authService,"resume").mockResolvedValue({user:{id:71,name:"Admin",email:"admin@test.invalid",role:"superuser",mustChangePassword:false}});
+  vi.spyOn(api,"request").mockImplementation(async path => {
+    if (path === "/api/tv-wall/config") return {periodDays:7,refreshSeconds:30,indicators:["nps"],sectorIds:[2,4]};
+    throw new Error(`Rota inesperada: ${path}`);
+  });
+  vi.spyOn(sectorsService,"list").mockResolvedValue([
+    {id:2,name:"Internação",code:"INT",deletedAt:null},
+    {id:4,name:"Pronto Atendimento",code:"PA",deletedAt:null},
+    {id:9,name:"Não publicado",code:"NP",deletedAt:null},
+  ]);
+  const sources: {url:string; close:ReturnType<typeof vi.fn>; listeners:Map<string,(event:MessageEvent)=>void>}[] = [];
+  class FakeEventSource {
+    url: string;
+    close = vi.fn();
+    listeners = new Map<string,(event:MessageEvent)=>void>();
+    constructor(url:string) { this.url = url; sources.push(this); }
+    addEventListener(type:string,listener:EventListener) { this.listeners.set(type,listener as (event:MessageEvent)=>void); }
+  }
+  vi.stubGlobal("EventSource",FakeEventSource);
+  window.history.replaceState({},"","/tv-wall");
+  const host=document.createElement("div"),root=createRoot(host);
+  const send=(source:number,value:number)=>sources[source].listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds:30,indicators:[{id:"nps",value,status:"available"}]})} as MessageEvent);
+  await act(async()=>root.render(<App/>));
+  await vi.waitFor(()=>expect(host.querySelector(".wall-sector-trigger")).not.toBeNull());
+  expect(sources[0].url).toBe("/api/public/tv-wall/events");
+  await act(async()=>send(0,10));
+  expect(host.textContent).toContain("10");
+  const trigger=host.querySelector(".wall-sector-trigger") as HTMLButtonElement;
+  expect(trigger.className).toContain("fhdod-button--secondary");
+  await act(async()=>trigger.click());
+  expect(host.textContent).toContain("Internação");
+  expect(host.textContent).not.toContain("Não publicado");
+  await act(async()=>document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})));
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  await act(async()=>trigger.click());
+  const options=()=>[...host.querySelectorAll<HTMLInputElement>(".wall-sector-option input")];
+  await act(async()=>options()[0].click());
+  expect(sources[0].close).toHaveBeenCalledTimes(1);
+  expect(sources[1].url).toBe("/api/public/tv-wall/events?sectorIds=2");
+  expect(host.textContent).not.toContain("10");
+  await act(async()=>send(1,0));
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("0");
+  await act(async()=>options()[1].click());
+  expect(sources[1].close).toHaveBeenCalledTimes(1);
+  expect(sources[2].url).toBe("/api/public/tv-wall/events?sectorIds=2,4");
+  expect(trigger.textContent).toContain("2 setores");
+  await act(async()=>sources[2].listeners.get("refresh-error")?.({} as MessageEvent));
+  expect(host.textContent).toContain("Não foi possível atualizar os indicadores");
+  await act(async()=>host.querySelector<HTMLButtonElement>(".wall-sector-general")?.click());
+  expect(sources[2].close).toHaveBeenCalledTimes(1);
+  expect(sources[3].url).toBe("/api/public/tv-wall/events");
+  await act(async()=>root.unmount());
+  expect(sources[3].close).toHaveBeenCalledTimes(1);
+});
+
+it.each([{id:"ombudsman",value:"texto privado"}, {id:"nps",value:"texto privado"}, {id:"npsGroups",value:{promoters: "texto privado"}}, {id:"nps",value:null,status:"available"}, {id:"nps",value:0,status:"privacy_suppressed"}, {id:"nps",value:null,status:"broken"}])("rejeita dados fora do contrato público", async (indicator) => {
   vi.spyOn(api,"request").mockResolvedValue({periodDays:7,refreshSeconds:60,indicators:[indicator]});
   await expect(loadPublicDisplay(new AbortController().signal)).rejects.toThrow("painel inválido");
+});
+
+it("preserva zero, classificação e estados sem confundir formatos legados", () => {
+  const parsed = parsePublicDisplay({periodDays:1,refreshSeconds:30,indicators:[
+    {id:"completionRate",value:0,status:"available"},
+    {id:"nps",value:0,status:"available"},
+    {id:"npsGroups",value:{promoters:0,passives:100,detractors:0},status:"available"},
+  ]});
+  expect(parsed.indicators.map(item => item.status)).toEqual(["available","available","available"]);
+  expect(parsed.indicators[0].value).toBe(0);
+  expect(parsed.indicators[1].value).toBe(0);
+  expect(parsePublicDisplay({periodDays:1,refreshSeconds:30,indicators:[{id:"nps",value:null}]}).indicators[0].status).toBe("legacy_unavailable");
 });
