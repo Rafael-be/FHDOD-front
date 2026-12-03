@@ -27,6 +27,8 @@ it("consulta apenas a rota pública sem cookies e recupera após falha no interv
   expect(resume).not.toHaveBeenCalled();
   expect(host.querySelector(".wall-sector-selector")).toBeNull();
   expect(host.textContent).toContain("-12");
+  expect(host.textContent).toContain("Últimos 7 dias · atualização automática");
+  expect(host.textContent).not.toContain("dias completos");
   expect(host.textContent).toContain("Sem dados no período");
   expect(host.querySelector(".tv-wall-charts")).toBeNull();
   expect(host.querySelector(".fhdod-analytics")).toBeNull();
@@ -59,10 +61,77 @@ it("recebe indicadores SSE e fecha a conexão ao desmontar", async () => {
   await act(async()=>root.unmount());
   expect(close).toHaveBeenCalled();
 });
+
+it("consulta HTTP a cada 30 segundos com SSE ativo, sem duplicar conexão", async () => {
+  vi.useFakeTimers();
+  const sources: {listeners:Map<string,(event:MessageEvent)=>void>; close:ReturnType<typeof vi.fn>; onerror?:()=>void}[] = [];
+  class FakeEventSource {
+    listeners=new Map<string,(event:MessageEvent)=>void>();
+    close=vi.fn();
+    onerror?:()=>void;
+    constructor(readonly url:string) { sources.push(this); }
+    addEventListener(type:string,listener:EventListener) { this.listeners.set(type,listener as (event:MessageEvent)=>void); }
+  }
+  vi.stubGlobal("EventSource",FakeEventSource);
+  let current=10;
+  const request=vi.spyOn(api,"request").mockImplementation(async()=>({periodDays:7,refreshSeconds:30,indicators:[{id:"nps",value:current,status:"available"}]}));
+  window.history.replaceState({},"","/tv-wall");
+  const host=document.createElement("div"),root=createRoot(host);
+  await act(async()=>root.render(<App/>));
+  expect(request).toHaveBeenCalledTimes(1);
+  const send=(value:number,refreshSeconds=30)=>sources[0].listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds,indicators:[{id:"nps",value,status:"available"}]})} as MessageEvent);
+  await act(async()=>send(100));
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("100");
+  current=20;
+  await act(async()=>vi.advanceTimersByTimeAsync(30005));
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("20");
+  await act(async()=>vi.advanceTimersByTimeAsync(30005));
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(sources).toHaveLength(1);
+  await act(async()=>send(25,60));
+  await act(async()=>vi.advanceTimersByTimeAsync(30005));
+  expect(request).toHaveBeenCalledTimes(3);
+  await act(async()=>vi.advanceTimersByTimeAsync(30005));
+  expect(request).toHaveBeenCalledTimes(4);
+  sources[0].onerror?.();
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("20");
+  await act(async()=>send(0));
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("0");
+  await act(async()=>root.unmount());
+  expect(sources[0].close).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it("aceita NPS de uma resposta e descarta HTTP anterior a SSE e nova configuração", async () => {
+  let resolveOld!: (value: unknown)=>void;
+  const oldResponse=new Promise<unknown>(resolve=>{resolveOld=resolve;});
+  const request=vi.spyOn(api,"request").mockImplementationOnce(async()=>oldResponse).mockResolvedValue({periodDays:7,refreshSeconds:30,indicators:[]});
+  const listeners=new Map<string,(event:MessageEvent)=>void>();
+  const close=vi.fn();
+  class FakeEventSource { addEventListener(type:string,listener:EventListener){listeners.set(type,listener as (event:MessageEvent)=>void);} close=close; }
+  vi.stubGlobal("EventSource",FakeEventSource);
+  window.history.replaceState({},"","/tv-wall");
+  const host=document.createElement("div"),root=createRoot(host);
+  await act(async()=>root.render(<App/>));
+  expect(request).toHaveBeenCalledTimes(1);
+  await act(async()=>listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds:30,indicators:[{id:"nps",value:100,status:"available"},{id:"npsGroups",value:{promoters:100,passives:0,detractors:0},status:"available"}]})} as MessageEvent));
+  expect(host.textContent).toContain("100");
+  expect(host.textContent).toContain("Neutros0%");
+  await act(async()=>listeners.get("indicators")?.({data:JSON.stringify({periodDays:3,refreshSeconds:30,indicators:[]})} as MessageEvent));
+  expect(host.textContent).toContain("Nenhum indicador publicado.");
+  expect(host.textContent).toContain("Últimos 3 dias");
+  await act(async()=>resolveOld({periodDays:7,refreshSeconds:30,indicators:[{id:"nps",value:-100,status:"available"}]}));
+  expect(host.textContent).toContain("Nenhum indicador publicado.");
+  expect(host.textContent).not.toContain("-100");
+  await act(async()=>root.unmount());
+  expect(close).toHaveBeenCalledTimes(1);
+});
 it("não consulta configuração administrativa mesmo com sessão disponível", async () => {
   const resume = vi.spyOn(authService,"resume").mockResolvedValue({user:{id:7,name:"Gestor",email:"gestor@test.invalid",role:"superuser",mustChangePassword:false}});
   const overview=vi.spyOn(analyticsService,"overview");
-  const request=vi.spyOn(api,"request");
+  const request=vi.spyOn(api,"request").mockResolvedValue({periodDays:7,refreshSeconds:60,indicators:[{id:"nps",value:42,status:"available"}]});
   const listeners = new Map<string,(event: MessageEvent)=>void>();
   class FakeEventSource { constructor(readonly url:string) {} addEventListener(type:string,listener:EventListener){listeners.set(type,listener as (event:MessageEvent)=>void);} close(){} }
   vi.stubGlobal("EventSource",FakeEventSource);
@@ -75,7 +144,8 @@ it("não consulta configuração administrativa mesmo com sessão disponível", 
   expect(host.querySelectorAll(".wall-tile")).toHaveLength(1);
   expect(host.querySelector(".wall-sector-selector")).toBeNull();
   expect(resume).not.toHaveBeenCalled();
-  expect(request).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledWith("/api/public/tv-wall",expect.objectContaining({credentials:"omit"}));
+  expect(request.mock.calls.every(([path])=>path==="/api/public/tv-wall")).toBe(true);
   expect(overview).not.toHaveBeenCalled();
   await act(async()=>root.unmount());
 });

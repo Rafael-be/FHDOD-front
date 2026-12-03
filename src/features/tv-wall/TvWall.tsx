@@ -10,6 +10,7 @@ const titles = { completionRate: "Taxa de conclusão", nps: "Índice NPS", npsGr
 type Metric = keyof typeof titles;
 interface Settings {periodDays: number; refreshSeconds: number; indicators: Metric[]; sectorIds: number[]}
 const configPath = "/api/tv-wall/config";
+let nextWallInstance = 0;
 
 function Tiles({ indicators, preview = false }: {indicators: Indicator[]; preview?: boolean}) {
   return <div className="wall-tiles">{indicators.map(item => <article className="wall-tile" key={item.id}>
@@ -45,19 +46,25 @@ function ConfigSectorSelector({ ids, names, selected, onChange }: { ids: number[
 }
 
 export function TvWall() {
+  const [instance] = useState(() => ++nextWallInstance);
   const [fullscreenError, setFullscreenError] = useState(false);
-  const [live, setLive] = useState<Display>();
-  const [connectionError, setConnectionError] = useState(false);
+  const [display, setDisplay] = useState<Display>();
+  const [sseHealthy, setSseHealthy] = useState(false);
+  const revision = useRef(0);
+  const nextRequest = useRef(0);
+  const appliedRequest = useRef(0);
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
     const source = new EventSource(`${base}/api/public/tv-wall/events`);
-    const fail = () => {
-      setConnectionError(true);
-      setLive(undefined);
-    };
+    const fail = () => setSseHealthy(false);
     source.addEventListener("indicators", event => {
-      try { setLive(parsePublicDisplay(JSON.parse((event as MessageEvent).data))); setConnectionError(false); }
+      try {
+        const next = parsePublicDisplay(JSON.parse((event as MessageEvent).data));
+        revision.current++;
+        setDisplay(next);
+        setSseHealthy(true);
+      }
       catch { fail(); }
     });
     source.addEventListener("refresh-error", fail);
@@ -65,16 +72,27 @@ export function TvWall() {
     return () => { source.close(); };
   }, []);
   const wall = useQuery({
-    queryKey: ["public-tv-wall"],
-    queryFn: ({signal}) => loadPublicDisplay(signal),
-    enabled: !live && (typeof EventSource === "undefined" || connectionError),
-    retry: false, staleTime: 60000,
-    refetchInterval: typeof EventSource === "undefined" || connectionError ? query => ((query.state.data as Display | undefined)?.refreshSeconds ?? 60) * 1000 : false,
+    queryKey: ["public-tv-wall", instance],
+    queryFn: async ({signal}) => {
+      const startedRevision = revision.current;
+      const requestId = ++nextRequest.current;
+      return { display: await loadPublicDisplay(signal), startedRevision, requestId };
+    },
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: (display?.refreshSeconds ?? 30) * 1000,
   });
-  const display = live ?? wall.data;
+  useEffect(() => {
+    const result = wall.data;
+    if (!result || result.startedRevision !== revision.current || result.requestId <= appliedRequest.current) return;
+    appliedRequest.current = result.requestId;
+    revision.current++;
+    setDisplay(result.display);
+  }, [wall.data]);
   const rateLimited = wall.error instanceof ApiError && (wall.error.status === 429 || wall.error.code === "TV_WALL_RATE_LIMITED");
   return <main className="tv-wall">
-    <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{display && <p>Últimos {display.periodDays} dias completos · atualização automática</p>}</div>
+    <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{display && <p>Últimos {display.periodDays} dias · atualização automática</p>}</div>
       {document.fullscreenEnabled && <button onClick={async () => {
         try {
           if (document.fullscreenElement) await document.exitFullscreen();
@@ -83,7 +101,7 @@ export function TvWall() {
         } catch {setFullscreenError(true);}
       }}>Alternar tela cheia</button>}</header>
     {fullscreenError && <p role="status">Tela cheia indisponível neste navegador.</p>}
-    {wall.isPending && !display && <LoadingState/>}{(connectionError || wall.isError) && <p role="alert">{rateLimited ? "Atualização temporariamente limitada." : "Não foi possível atualizar os indicadores"}</p>}{display && (display.indicators.length ? <Tiles indicators={display.indicators}/> : <p>Nenhum indicador publicado.</p>)}
+    {wall.isPending && !display && <LoadingState/>}{wall.isError && !sseHealthy && <p role="alert">{rateLimited ? "Atualização temporariamente limitada." : "Não foi possível atualizar os indicadores"}</p>}{display && (display.indicators.length ? <Tiles indicators={display.indicators}/> : <p>Nenhum indicador publicado.</p>)}
   </main>;
 }
 
@@ -117,7 +135,7 @@ export function TvWallConfig({userId}: {userId: number}) {
       {(Object.keys(titles) as Metric[]).map(id => <label className="d-block" key={id}><input type="checkbox" checked={settings.indicators.includes(id)} onChange={() => toggle(id)}/> {titles[id]}</label>)}
       <div className="my-3"><ConfigSectorSelector ids={sectorIds} names={sectorNames} selected={settings.sectorIds} onChange={ids => update({sectorIds: ids})} /></div>
       {settings.indicators.length > 0 && settings.sectorIds.length === 0 && <Alert tone="warning">Selecione ao menos um setor para publicar indicadores.</Alert>}
-      <div className="wall-config-fields"><label>Dias completos<input type="number" className="form-control" min="1" max="90" required value={settings.periodDays || ""} onChange={event => update({periodDays: Number(event.target.value)})}/></label>
+      <div className="wall-config-fields"><label>Período em dias<input type="number" className="form-control" min="1" max="90" required value={settings.periodDays || ""} onChange={event => update({periodDays: Number(event.target.value)})}/></label>
         <label>Atualização em segundos<input type="number" className="form-control" min="30" max="3600" required value={settings.refreshSeconds || ""} onChange={event => update({refreshSeconds: Number(event.target.value)})}/></label></div>
       <h2 className="mt-3">Ordem de exibição</h2>
       <ol>{settings.indicators.map((id,index) => <li key={id}>{titles[id]} <button type="button" disabled={!index} aria-label={`Antecipar ${titles[id]}`} onClick={() => move(index,-1)}>↑</button> <button type="button" disabled={index === settings.indicators.length-1} aria-label={`Adiar ${titles[id]}`} onClick={() => move(index,1)}>↓</button></li>)}</ol>
