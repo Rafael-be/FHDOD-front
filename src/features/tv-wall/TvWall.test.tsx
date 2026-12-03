@@ -14,7 +14,7 @@ Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
 afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); window.history.replaceState({}, "", "/");});
 it("consulta apenas a rota pública sem cookies e recupera após falha no intervalo de contingência", async () => {
   vi.useFakeTimers();
-  vi.spyOn(authService, "resume").mockRejectedValue(new Error("anonymous"));
+  const resume = vi.spyOn(authService, "resume").mockRejectedValue(new Error("anonymous"));
   const response = () => Response.json({data: {periodDays: 7, refreshSeconds: 30, indicators: [{id:"nps",value:-12,status:"available"}, {id:"npsGroups",value:{promoters:4,passives:3,detractors:3},status:"available"}, {id:"completionRate",value:null,status:"no_data"}], body:"texto privado"}});
   const fetch = vi.fn().mockResolvedValueOnce(response()).mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(response());
   vi.stubGlobal("fetch", fetch);
@@ -24,6 +24,8 @@ it("consulta apenas a rota pública sem cookies e recupera após falha no interv
   await act(async () => vi.advanceTimersByTimeAsync(5));
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith("/api/public/tv-wall", expect.objectContaining({credentials:"omit"}));
+  expect(resume).not.toHaveBeenCalled();
+  expect(host.querySelector(".wall-sector-selector")).toBeNull();
   expect(host.textContent).toContain("-12");
   expect(host.textContent).toContain("Sem dados no período");
   expect(host.querySelector(".tv-wall-charts")).toBeNull();
@@ -57,15 +59,13 @@ it("recebe indicadores SSE e fecha a conexão ao desmontar", async () => {
   await act(async()=>root.unmount());
   expect(close).toHaveBeenCalled();
 });
-it("mostra apenas indicadores públicos configurados na TV autenticada", async () => {
-  vi.spyOn(authService,"resume").mockResolvedValue({user:{id:7,name:"Gestor",email:"gestor@test.invalid",role:"superuser",mustChangePassword:false}});
+it("não consulta configuração administrativa mesmo com sessão disponível", async () => {
+  const resume = vi.spyOn(authService,"resume").mockResolvedValue({user:{id:7,name:"Gestor",email:"gestor@test.invalid",role:"superuser",mustChangePassword:false}});
   const overview=vi.spyOn(analyticsService,"overview");
+  const request=vi.spyOn(api,"request");
   const listeners = new Map<string,(event: MessageEvent)=>void>();
-  class FakeEventSource { addEventListener(type:string,listener:EventListener){listeners.set(type,listener as (event:MessageEvent)=>void);} close(){} }
+  class FakeEventSource { constructor(readonly url:string) {} addEventListener(type:string,listener:EventListener){listeners.set(type,listener as (event:MessageEvent)=>void);} close(){} }
   vi.stubGlobal("EventSource",FakeEventSource);
-  vi.spyOn(api,"request").mockImplementation(async path => path === "/api/tv-wall/config"
-    ? {periodDays:7,refreshSeconds:60,indicators:["nps"],sectorIds:[4]}
-    : {periodDays:7,refreshSeconds:60,indicators:[{id:"nps",value:42}]});
   window.history.replaceState({},"","/tv-wall");
   const host=document.createElement("div"),root=createRoot(host);
   await act(async()=>root.render(<App/>));
@@ -73,6 +73,9 @@ it("mostra apenas indicadores públicos configurados na TV autenticada", async (
   expect(host.textContent).toContain("42");
   expect(host.querySelector(".fhdod-analytics")).toBeNull();
   expect(host.querySelectorAll(".wall-tile")).toHaveLength(1);
+  expect(host.querySelector(".wall-sector-selector")).toBeNull();
+  expect(resume).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
   expect(overview).not.toHaveBeenCalled();
   await act(async()=>root.unmount());
 });
@@ -91,60 +94,49 @@ it("salva a ordem pré-visualizada e os filtros carregados pela API", async () =
   client.clear();
 });
 
-it("filtra por setores publicados, usa nomes reais e troca a conexão SSE", async () => {
-  vi.spyOn(authService,"resume").mockResolvedValue({user:{id:71,name:"Admin",email:"admin@test.invalid",role:"superuser",mustChangePassword:false}});
-  vi.spyOn(api,"request").mockImplementation(async path => {
-    if (path === "/api/tv-wall/config") return {periodDays:7,refreshSeconds:30,indicators:["nps"],sectorIds:[2,4]};
-    throw new Error(`Rota inesperada: ${path}`);
+it("configura um, vários e todos os setores e recupera a seleção salva", async () => {
+  let saved = {periodDays:7,refreshSeconds:30,indicators:["completionRate","nps","npsGroups"],sectorIds:[] as number[]};
+  const request = vi.spyOn(api,"request").mockImplementation(async (path, options) => {
+    if (path !== "/api/tv-wall/config") throw new Error("Rota administrativa inesperada");
+    if (options?.method === "PUT") saved = options.body as typeof saved;
+    return saved;
   });
   vi.spyOn(sectorsService,"list").mockResolvedValue([
     {id:2,name:"Internação",code:"INT",deletedAt:null},
     {id:4,name:"Pronto Atendimento",code:"PA",deletedAt:null},
-    {id:9,name:"Não publicado",code:"NP",deletedAt:null},
+    {id:6,name:"Emergência",code:"EME",deletedAt:null},
+    {id:9,name:"Inativo",code:"INA",deletedAt:"2026-01-01T00:00:00Z"},
   ]);
-  const sources: {url:string; close:ReturnType<typeof vi.fn>; listeners:Map<string,(event:MessageEvent)=>void>}[] = [];
-  class FakeEventSource {
-    url: string;
-    close = vi.fn();
-    listeners = new Map<string,(event:MessageEvent)=>void>();
-    constructor(url:string) { this.url = url; sources.push(this); }
-    addEventListener(type:string,listener:EventListener) { this.listeners.set(type,listener as (event:MessageEvent)=>void); }
-  }
-  vi.stubGlobal("EventSource",FakeEventSource);
-  window.history.replaceState({},"","/tv-wall");
-  const host=document.createElement("div"),root=createRoot(host);
-  const send=(source:number,value:number)=>sources[source].listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds:30,indicators:[{id:"nps",value,status:"available"}]})} as MessageEvent);
-  await act(async()=>root.render(<App/>));
-  await vi.waitFor(()=>expect(host.querySelector(".wall-sector-trigger")).not.toBeNull());
-  expect(sources[0].url).toBe("/api/public/tv-wall/events");
-  await act(async()=>send(0,10));
-  expect(host.textContent).toContain("10");
-  const trigger=host.querySelector(".wall-sector-trigger") as HTMLButtonElement;
+  const mount = async () => {
+    const host=document.createElement("div"),root=createRoot(host),client=new QueryClient();
+    await act(async()=>root.render(<QueryClientProvider client={client}><TvWallConfig userId={71}/></QueryClientProvider>));
+    await vi.waitFor(()=>expect(host.querySelector(".wall-sector-trigger")).not.toBeNull());
+    return {host,root,client};
+  };
+  const first=await mount();
+  const trigger=first.host.querySelector(".wall-sector-trigger") as HTMLButtonElement;
   expect(trigger.className).toContain("fhdod-button--secondary");
-  await act(async()=>trigger.click());
-  expect(host.textContent).toContain("Internação");
-  expect(host.textContent).not.toContain("Não publicado");
+  expect((first.host.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
+  const open=async()=>act(async()=>trigger.click());
+  const choose=async(index:number)=>act(async()=>first.host.querySelectorAll<HTMLInputElement>(".wall-sector-option input")[index].click());
+  const save=async()=>act(async()=>first.host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+  await open();
+  expect(first.host.textContent).not.toContain("Inativo");
   await act(async()=>document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})));
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
-  await act(async()=>trigger.click());
-  const options=()=>[...host.querySelectorAll<HTMLInputElement>(".wall-sector-option input")];
-  await act(async()=>options()[0].click());
-  expect(sources[0].close).toHaveBeenCalledTimes(1);
-  expect(sources[1].url).toBe("/api/public/tv-wall/events?sectorIds=2");
-  expect(host.textContent).not.toContain("10");
-  await act(async()=>send(1,0));
-  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("0");
-  await act(async()=>options()[1].click());
-  expect(sources[1].close).toHaveBeenCalledTimes(1);
-  expect(sources[2].url).toBe("/api/public/tv-wall/events?sectorIds=2,4");
-  expect(trigger.textContent).toContain("2 setores");
-  await act(async()=>sources[2].listeners.get("refresh-error")?.({} as MessageEvent));
-  expect(host.textContent).toContain("Não foi possível atualizar os indicadores");
-  await act(async()=>host.querySelector<HTMLButtonElement>(".wall-sector-general")?.click());
-  expect(sources[2].close).toHaveBeenCalledTimes(1);
-  expect(sources[3].url).toBe("/api/public/tv-wall/events");
-  await act(async()=>root.unmount());
-  expect(sources[3].close).toHaveBeenCalledTimes(1);
+  await open(); await choose(0); await save();
+  expect(saved.sectorIds).toEqual([2]);
+  await choose(1); await save();
+  expect(saved.sectorIds).toEqual([2,4]);
+  await act(async()=>first.host.querySelector<HTMLButtonElement>(".wall-sector-general")!.click());
+  await save();
+  expect(saved.sectorIds).toEqual([2,4,6]);
+  expect(trigger.textContent).toContain("Todos os setores");
+  expect(request).toHaveBeenCalledWith("/api/tv-wall/config",expect.objectContaining({method:"PUT",body:expect.objectContaining({sectorIds:[2,4,6]})}));
+  await act(async()=>first.root.unmount()); first.client.clear();
+  const reloaded=await mount();
+  expect(reloaded.host.querySelector(".wall-sector-trigger")?.textContent).toContain("Todos os setores");
+  await act(async()=>reloaded.root.unmount()); reloaded.client.clear();
 });
 
 it.each([{id:"ombudsman",value:"texto privado"}, {id:"nps",value:"texto privado"}, {id:"npsGroups",value:{promoters: "texto privado"}}, {id:"nps",value:null,status:"available"}, {id:"nps",value:0,status:"privacy_suppressed"}, {id:"nps",value:null,status:"broken"}])("rejeita dados fora do contrato público", async (indicator) => {

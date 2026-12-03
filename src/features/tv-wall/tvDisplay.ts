@@ -39,9 +39,8 @@ export function parsePublicDisplay(result: unknown): Display {
   if (new Set(indicators.map(item => item.id)).size !== indicators.length) throw invalid();
   return {periodDays: result.periodDays, refreshSeconds: result.refreshSeconds, indicators};
 }
-export async function loadPublicDisplay(signal: AbortSignal, sectorIds?: number[]): Promise<Display> {
-  const query = sectorIds?.length ? `?sectorIds=${sectorIds.join(",")}` : "";
-  const result = await api.request<unknown>(`/api/public/tv-wall${query}`, {
+export async function loadPublicDisplay(signal: AbortSignal): Promise<Display> {
+  const result = await api.request<unknown>("/api/public/tv-wall", {
     signal, credentials: "omit", refreshOnUnauthorized: false, cache: "no-store",
   });
   return parsePublicDisplay(result);
