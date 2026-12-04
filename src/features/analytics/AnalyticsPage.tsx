@@ -105,7 +105,6 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
       <div className="fhdod-kpi-grid">
         <Card label="Pesquisas completas" value={format(data.sessions.complete, 0)} priority />
         <Card label="Satisfação média" value={data.satisfaction?.mean == null ? "Sem respostas" : `${format(data.satisfaction.mean)} / 5`} priority />
-        <Card label="NPS consolidado" value={data.nps.value == null ? "Sem respostas" : format(data.nps.value)} priority />
         <Card label="Nota média NPS" value={meanNps === null ? "Indisponível" : `${format(meanNps)} / 10`} priority />
         <Card label="Taxa de conclusão" value={completionPercentage(completion?.rate)} priority />
       </div>
