@@ -10,11 +10,14 @@ interface AppLayoutProps {
   canManage: boolean;
 }
 
-const navigation = [
+interface NavigationItem { path: string; label: string; icon: string; managed?: boolean }
+interface NavigationGroup { label: string; managed?: boolean; items: NavigationItem[] }
+
+const navigation: NavigationGroup[] = [
   { label: "Conta", items: [{ path: "/", label: "Indicadores", icon: "dashboard" }, { path: "/relatorios", label: "Relatórios", icon: "audit" }, { path: "/conta", label: "Minha conta", icon: "user" }] },
-  { label: "Operação", items: [{ path: "/setores", label: "Setores", icon: "sectors" }, { path: "/formularios", label: "Formulários", icon: "forms" }, { path: "/avaliacoes-domiciliares", label: "Avaliações domiciliares", icon: "audit" }] },
+  { label: "Operação", items: [{ path: "/setores", label: "Setores", icon: "sectors" }, { path: "/turnos", label: "Turnos", icon: "calendar", managed: true }, { path: "/formularios", label: "Formulários", icon: "forms" }, { path: "/avaliacoes-domiciliares", label: "Avaliações domiciliares", icon: "audit" }] },
   { label: "Avaliações", managed: true, items: [{ path: "/perguntas-padrao/nova", label: "Pergunta padrão", icon: "question" }, { path: "/nps/novo", label: "Novo NPS", icon: "nps" }] },
-  { label: "Administração", managed: true, items: [
+    { label: "Administração", managed: true, items: [
     { path: "/tv-wall/config", label: "Configuração da TV", icon: "dashboard" },
     { path: "/gestores", label: "Gestores", icon: "users" },
     { path: "/ouvidoria", label: "Ouvidoria", icon: "message" },
@@ -61,7 +64,7 @@ export function AppLayout({ children, currentPath, onNavigate, onLogout, canMana
           {navigation.filter((group) => !group.managed || canManage).map((group) => (
             <div className="fhdod-nav-group" key={group.label}>
               <span className="fhdod-nav-label">{group.label}</span>
-              {group.items.map((item) => (
+              {group.items.filter((item) => !item.managed || canManage).map((item) => (
                 <button key={item.path} type="button" aria-current={isCurrent(item.path) ? "page" : undefined} onClick={() => navigateSafely(item.path)}><NavigationIcon name={item.icon} /><span>{item.label}</span></button>
               ))}
             </div>

@@ -1232,6 +1232,249 @@ small,
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.fhdod-shifts-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.fhdod-shift-metadata {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.fhdod-shift-metadata span,
+.fhdod-shift-metadata small {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+.fhdod-shift-metadata strong {
+  overflow-wrap: anywhere;
+  font-size: 0.95rem;
+}
+.fhdod-shift-actions,
+.fhdod-calendar-toolbar,
+.fhdod-shift-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fhdod-shift-actions {
+  justify-content: flex-end;
+}
+.fhdod-calendar-toolbar {
+  justify-content: space-between;
+  margin: var(--space-4) 0 var(--space-3);
+}
+.fhdod-shift-legend {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.fhdod-shift-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--color-border-strong);
+}
+.legend-swatch.configured,
+.fhdod-shift-block {
+  background: var(--color-primary-subtle);
+  border-color: var(--color-primary-border);
+}
+.legend-swatch.closed {
+  background: repeating-linear-gradient(135deg, var(--color-surface-muted), var(--color-surface-muted) 3px, var(--color-border) 3px, var(--color-border) 5px);
+}
+.legend-swatch.pending {
+  background: var(--color-warning-subtle);
+  border-style: dashed;
+}
+.legend-swatch.conflict {
+  background: var(--color-danger-subtle);
+  border-color: var(--color-primary-active);
+}
+.fhdod-calendar-scroll {
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+}
+.fhdod-calendar-grid {
+  display: grid;
+  grid-template-columns: 58px repeat(7, minmax(142px, 1fr));
+  min-width: 1080px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px var(--color-shadow-soft);
+}
+.fhdod-calendar-time-axis,
+.fhdod-calendar-day {
+  position: relative;
+  min-height: 840px;
+}
+.fhdod-calendar-time-axis {
+  margin-top: 54px;
+  border-right: 1px solid var(--color-border);
+}
+.fhdod-calendar-time-axis span {
+  position: absolute;
+  right: 6px;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+}
+.fhdod-calendar-day {
+  border-right: 1px solid var(--color-border);
+}
+.fhdod-calendar-day:last-child {
+  border-right: 0;
+}
+.fhdod-calendar-day-heading {
+  display: grid;
+  min-height: 54px;
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  font-size: 0.78rem;
+}
+.fhdod-calendar-day-heading span {
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+}
+.fhdod-calendar-track {
+  position: relative;
+  height: calc(100% - 54px);
+  min-height: 786px;
+  background: linear-gradient(to bottom, transparent 0%, transparent 49.9%, var(--color-border) 50%, transparent 50.1%);
+}
+.fhdod-calendar-hour-line {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-top: 1px solid var(--color-border);
+  pointer-events: none;
+}
+.fhdod-calendar-hour-line:nth-of-type(4n + 1) {
+  border-top-color: var(--color-border-strong);
+}
+.fhdod-shift-block {
+  position: absolute;
+  right: 3px;
+  left: 3px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 24px;
+  overflow: hidden;
+  padding: 3px 5px;
+  border: 1px solid var(--color-primary-border);
+  border-left: 4px solid var(--color-primary);
+  border-radius: 4px;
+  color: var(--color-primary-deep);
+  text-align: left;
+  font-size: 0.68rem;
+  line-height: 1.25;
+}
+.fhdod-shift-block:hover,
+.fhdod-shift-block:focus-visible {
+  z-index: 2;
+  background: var(--color-primary-border);
+}
+.fhdod-shift-block strong,
+.fhdod-shift-block span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fhdod-shift-block span {
+  color: var(--color-text-muted);
+  font-size: 0.62rem;
+}
+.fhdod-shift-block.is-continuation {
+  border-style: dashed;
+  border-top-style: dashed;
+  opacity: 0.82;
+}
+.fhdod-shift-block.has-error {
+  background: var(--color-danger-subtle);
+  border-color: var(--color-primary-active);
+  color: var(--color-primary-active);
+}
+.fhdod-calendar-day.is-closed .fhdod-calendar-track {
+  background: repeating-linear-gradient(135deg, var(--color-surface-muted), var(--color-surface-muted) 6px, var(--color-border) 6px, var(--color-border) 8px);
+}
+.fhdod-calendar-closed-label,
+.fhdod-calendar-empty-label {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  left: 4px;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-align: center;
+  text-transform: uppercase;
+}
+.fhdod-calendar-empty-label {
+  font-weight: 600;
+  text-transform: none;
+}
+.fhdod-calendar-day-issues {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  left: 3px;
+  z-index: 3;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--color-danger-subtle);
+  color: var(--color-primary-active);
+  font-size: 0.62rem;
+  font-weight: 700;
+}
+.fhdod-calendar-day-issues span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fhdod-shift-validation,
+.fhdod-shift-list {
+  margin-top: var(--space-4);
+}
+.fhdod-shift-validation {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-subtle);
+}
+.fhdod-shift-validation h2,
+.fhdod-shift-list h2,
+.fhdod-sheet-review h2 {
+  font-size: 1.15rem;
+}
+.fhdod-shift-validation li + li {
+  margin-top: var(--space-1);
+}
+.fhdod-sheet-review {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-success-border);
+  border-radius: var(--radius-md);
+  background: var(--color-success-subtle);
+}
+.fhdod-sheet-review h2 {
+  margin-top: 0;
+}
 .fhdod-action-icon {
   width: 1.05em;
   height: 1.05em;
@@ -1750,6 +1993,17 @@ small,
   }
   .fhdod-question-actions .fhdod-question-skip {
     margin-left: auto;
+  }
+  .fhdod-shifts-toolbar {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .fhdod-shift-actions {
+    justify-content: flex-start;
+  }
+  .fhdod-calendar-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 @media (max-width: 390px) {

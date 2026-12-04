@@ -13,6 +13,7 @@ import { EditPage, PublicPage } from "../features/content/PagesPage";
 import { QuestionCreationPage } from "../features/forms/QuestionCreationPage";
 import { PublicSubmissionPage } from "../features/surveys/PublicSubmissionPage";
 import { ShiftSheetsPage } from "../features/shifts/ShiftSheetsPage";
+import { ShiftCalendarPage } from "../features/shifts/ShiftCalendarPage";
 import { AuditPage } from "../features/audit/AuditPage";
 import { TvWall, TvWallConfig } from "../features/tv-wall/TvWall";
 import { AnalyticsPage } from "../features/analytics/AnalyticsPage";
@@ -60,7 +61,7 @@ function AuthenticatedApp() {
   if (path === "/relatorios") return shell(<ReportsPage canManage={user.role === "superuser"} />);
   if (path === "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
   if (path === "/gestores") return user.role === "superuser" ? shell(<ManagersPage />) : shell(<ErrorState />);
-  if (path === "/setores") return shell(<SectorsPage canManage={user.role === "superuser"} />);
+  if (path === "/setores") return shell(<SectorsPage canManage={user.role === "superuser"} onShifts={(sectorId) => navigate(`/turnos?sectorId=${sectorId}`)} />);
   if (path === "/formularios") return shell(<FormsPage />);
   const questionRoute = path.match(/^\/setores\/(\d+)\/perguntas$/);
   if (questionRoute) return shell(<SectorQuestionsPage sectorId={Number(questionRoute[1])} canManageStandards={user.role === "superuser"} />);
@@ -68,6 +69,10 @@ function AuthenticatedApp() {
   if (path === "/nps/novo") return user.role === "superuser" ? shell(<QuestionCreationPage type="nps" onDone={() => navigate("/setores")} />) : shell(<ErrorState />);
   if (path === "/paginas/lgpd") return user.role === "superuser" ? shell(<EditPage />) : shell(<ErrorState />);
   if (path === "/planilhas-turnos") return user.role === "superuser" ? shell(<ShiftSheetsPage />) : shell(<ErrorState />);
+  if (path === "/turnos") {
+    const sectorId = new URLSearchParams(window.location.search).get("sectorId");
+    return user.role === "superuser" ? shell(<ShiftCalendarPage initialSectorId={sectorId ? Number(sectorId) : undefined} />) : shell(<ErrorState />);
+  }
   if (path === "/tv-wall/config") return user.role === "superuser" ? shell(<TvWallConfig userId={user.id} />) : shell(<EmptyState title="Acesso restrito">Esta página exige acesso de superusuário.</EmptyState>);
   if (path === "/auditoria") return user.role === "superuser" ? shell(<AuditPage />) : shell(<ErrorState />);
   if (path === "/ouvidoria") return user.role === "superuser" ? shell(<OmbudsmanPage />) : shell(<EmptyState title="Acesso restrito">Esta página exige acesso de superusuário.</EmptyState>);
@@ -82,7 +87,7 @@ function Router() {
   const submissionRoute = path.match(/^\/avaliacao\/(\d+)$/);
   const homeSurveyRoute = path.match(/^\/avaliacao-domiciliar\/([A-Za-z0-9_-]+)$/);
   const ticketRoute = path.match(/^\/manifestacao\/(\d+)$/);
-  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/avaliacoes-domiciliares", "/gestores", "/setores", "/formularios", "/paginas/lgpd", "/planilhas-turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
+  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/avaliacoes-domiciliares", "/gestores", "/setores", "/formularios", "/paginas/lgpd", "/planilhas-turnos", "/turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
   if (homeSurveyRoute) return <PublicHomeSurveyPage token={homeSurveyRoute[1]} />;
   if (submissionRoute) return <PublicSubmissionPage sectorId={Number(submissionRoute[1])} />;
   if (ticketRoute) return <PublicOmbudsmanPage sectorId={Number(ticketRoute[1])} />;
