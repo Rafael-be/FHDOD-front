@@ -6,19 +6,20 @@ import { loadPublicDisplay, parsePublicDisplay, type Display, type Indicator } f
 import { ApiError, api } from "../../services/http";
 import { sectorsService } from "../sectors/sectors";
 
-const titles = { completionRate: "Taxa de conclusão", nps: "Índice NPS", npsGroups: "Classificação do NPS" };
+const titles = { completionRate: "Taxa de conclusão", npsMean: "Média NPS", npsGroups: "Classificação do NPS", totalEvaluations: "Total de avaliações", evaluationTrend: "Evolução das avaliações" };
 type Metric = keyof typeof titles;
 interface Settings {periodDays: number; refreshSeconds: number; indicators: Metric[]; sectorIds: number[]}
 const configPath = "/api/tv-wall/config";
 let nextWallInstance = 0;
 
 function Tiles({ indicators, preview = false }: {indicators: Indicator[]; preview?: boolean}) {
-  return <div className="wall-tiles">{indicators.map(item => <article className="wall-tile" key={item.id}>
+  return <div className="wall-tiles">{indicators.map(item => <article className={`wall-tile${item.id === "evaluationTrend" ? " wall-tile--trend" : ""}`} key={item.id}>
     <h2>{titles[item.id]}</h2>
     {item.value === null ? <p className="wall-tile-state">{preview ? "Pré-visualização" : item.status === "no_data" ? "Sem dados no período" : item.status === "privacy_suppressed" ? "Dados insuficientes para exibição" : "Indisponível"}</p> : item.id === "npsGroups" ?
-      <div className="wall-bars" role="img" aria-label="Distribuição das classificações NPS"><dl>{[["Promotores", item.value.promoters, "promoters"], ["Neutros", item.value.passives, "passives"], ["Detratores", item.value.detractors, "detractors"]].map(([label, value, kind]) =>
-        <div className={`wall-bar wall-bar--${kind}`} key={label}><dt>{label}</dt><dd><span style={{width: `${value}%`}} /><strong>{value}%</strong></dd></div>)}</dl></div> :
-      <strong>{item.value}{item.id === "completionRate" && "%"}</strong>}
+      <div className="wall-bars" role="img" aria-label="Distribuição das classificações NPS"><dl>{[["Promotores", item.value!.promoters, "promoters"], ["Neutros", item.value!.passives, "passives"], ["Detratores", item.value!.detractors, "detractors"]].map(([label, value, kind]) =>
+        <div className={`wall-bar wall-bar--${kind}`} key={label}><dt>{label}</dt><dd><span style={{width: `${Math.round(Number(value) / Math.max(item.value!.promoters, item.value!.passives, item.value!.detractors, 1) * 100)}%`}} /><strong>{value}%</strong></dd></div>)}</dl></div> : item.id === "evaluationTrend" ?
+      <div className="wall-trend" role="img" aria-label={`Avaliações por dia: ${item.value!.map(point => `${point.date}: ${point.count}`).join(", ")}`}><div className="wall-trend-track">{item.value!.map(point => <div className="wall-trend-day" key={point.date} title={`${point.date}: ${point.count} avaliações`}><span className="wall-trend-count">{point.count}</span><span className="wall-trend-bar" style={{height: `${Math.max(2, point.count / Math.max(...item.value!.map(day => day.count), 1) * 100)}%`}} /><span className="wall-trend-date">{point.date.slice(8)}/{point.date.slice(5,7)}</span></div>)}</div></div> :
+      <strong>{item.id === "npsMean" ? item.value.toFixed(1) : item.value}{item.id === "completionRate" && "%"}</strong>}
   </article>)}</div>;
 }
 
@@ -50,7 +51,7 @@ export function TvWall() {
   const [fullscreenError, setFullscreenError] = useState(false);
   const [display, setDisplay] = useState<Display>();
   const [sseHealthy, setSseHealthy] = useState(false);
-  const revision = useRef(0);
+  const sseRevision = useRef(0);
   const nextRequest = useRef(0);
   const appliedRequest = useRef(0);
   useEffect(() => {
@@ -61,7 +62,7 @@ export function TvWall() {
     source.addEventListener("indicators", event => {
       try {
         const next = parsePublicDisplay(JSON.parse((event as MessageEvent).data));
-        revision.current++;
+        sseRevision.current++;
         setDisplay(next);
         setSseHealthy(true);
       }
@@ -74,21 +75,27 @@ export function TvWall() {
   const wall = useQuery({
     queryKey: ["public-tv-wall", instance],
     queryFn: async ({signal}) => {
-      const startedRevision = revision.current;
+      const startedRevision = sseRevision.current;
       const requestId = ++nextRequest.current;
-      return { display: await loadPublicDisplay(signal), startedRevision, requestId };
+      return {display: await loadPublicDisplay(signal), startedRevision, requestId};
     },
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    refetchInterval: (display?.refreshSeconds ?? 30) * 1000,
+    refetchInterval: false,
   });
+  const refetchWall = useRef(wall.refetch);
+  refetchWall.current = wall.refetch;
+  useEffect(() => {
+    const timer = window.setInterval(() => { void refetchWall.current(); }, (display?.refreshSeconds ?? 30) * 1000);
+    return () => window.clearInterval(timer);
+  }, [display?.refreshSeconds]);
   useEffect(() => {
     const result = wall.data;
-    if (!result || result.startedRevision !== revision.current || result.requestId <= appliedRequest.current) return;
+    if (!result || result.startedRevision !== sseRevision.current || result.requestId <= appliedRequest.current) return;
     appliedRequest.current = result.requestId;
-    revision.current++;
     setDisplay(result.display);
+    setSseHealthy(false);
   }, [wall.data]);
   const rateLimited = wall.error instanceof ApiError && (wall.error.status === 429 || wall.error.code === "TV_WALL_RATE_LIMITED");
   return <main className="tv-wall">
@@ -108,7 +115,10 @@ export function TvWall() {
 export function TvWallConfig({userId}: {userId: number}) {
   const client = useQueryClient();
   const key = ["tv-wall-config", userId, "superuser"];
-  const config = useQuery({queryKey: key, queryFn: () => api.request<Settings>(configPath), retry: false});
+  const config = useQuery({queryKey: key, queryFn: async () => {
+    const value = await api.request<Settings>(configPath);
+    return {...value, indicators: value.indicators.map(id => (id as string) === "nps" ? "npsMean" : id) as Metric[]};
+  }, retry: false});
   const sectors = useQuery({queryKey: ["sectors", userId, true], queryFn: () => sectorsService.list(), retry: false, staleTime: 60000});
   const [draft, setDraft] = useState<Settings>();
   const save = useMutation({
