@@ -6,7 +6,15 @@ import { reportsService, type ReportModel } from "./reports";
 import { sectorsService } from "../sectors/sectors";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); document.body.innerHTML = ""; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); document.body.innerHTML = ""; });
+function mockDownload() {
+  const download = vi.spyOn(reportsService, "downloadJob").mockResolvedValue({ blob: new Blob(["pdf"], { type: "application/pdf" }), disposition: 'attachment; filename="report.pdf"' });
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const createObjectURL = vi.fn(() => "blob:report");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", class extends URL { static createObjectURL = createObjectURL; static revokeObjectURL = revokeObjectURL; });
+  return { download, click, createObjectURL };
+}
 const options = [
   { type: "general" as const, description: "Experiência do paciente", formats: ["pdf" as const, "xlsx" as const], filters: { from: true, to: true, sectorId: "not_applicable" as const } },
   { type: "sector" as const, description: "Experiência por setor", formats: ["pdf" as const, "xlsx" as const], filters: { from: true, to: true, sectorId: "required" as const } },
@@ -36,6 +44,7 @@ it("restringe tipos, valida setor e renderiza indicadores recebidos", async () =
 });
 
 it("descarta o job concluído quando os filtros mudam", async () => {
+  const file = mockDownload();
   vi.spyOn(reportsService, "types").mockResolvedValue(options);
   vi.spyOn(sectorsService, "list").mockResolvedValue([]);
   vi.spyOn(reportsService, "createJob").mockResolvedValue({ jobId: "job-1", status: "completed", attempts: 1, expiresAt: "2099-01-01T00:00:00Z" });
@@ -43,14 +52,17 @@ it("descarta o job concluído quando os filtros mudam", async () => {
   await act(async () => { root.render(<ReportsPage canManage={false} />); });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   await act(async () => { [...host.querySelectorAll("button")].find(button => button.textContent === "Baixar PDF")!.click(); });
-  expect(host.textContent).toContain("Relatório pronto para baixar.");
+  expect(file.download).toHaveBeenCalledWith("job-1");
+  expect(file.click).toHaveBeenCalledOnce();
+  expect(host.textContent).toContain("Relatório pronto.");
   const dates = host.querySelectorAll<HTMLInputElement>('input[type="date"]');
   await act(async () => { const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!; setValue.call(dates[0], "2026-01-01"); dates[0].dispatchEvent(new Event("change", { bubbles: true })); });
-  expect(host.textContent).not.toContain("Baixar relatório pronto");
+  expect(host.textContent).not.toContain("Relatório pronto.");
   await act(async () => { root.unmount(); });
 });
 
 it("acompanha a fila sem repetir solicitações e libera o arquivo quando concluído", async () => {
+  const file = mockDownload();
   vi.spyOn(reportsService, "types").mockResolvedValue(options);
   vi.spyOn(sectorsService, "list").mockResolvedValue([{ id: 3, name: "Internação", code: "INT", deletedAt: null }]);
   const created = { jobId: "b678484c-142b-4214-a243-20de647261b4", status: "pending" as const, attempts: 0, expiresAt: "2050-01-01T00:00:00Z" };
@@ -69,8 +81,13 @@ it("acompanha a fila sem repetir solicitações e libera o arquivo quando conclu
   expect(host.textContent).toContain("Relatório em geração");
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(status).toHaveBeenCalledTimes(2);
-  expect(host.textContent).toContain("Relatório pronto para baixar");
-  expect([...host.querySelectorAll("button")].some(button => button.textContent === "Baixar relatório pronto")).toBe(true);
+  expect(file.download).toHaveBeenCalledWith(created.jobId);
+  expect(file.click).toHaveBeenCalledOnce();
+  expect(host.textContent).toContain("Relatório pronto.");
+  expect([...host.querySelectorAll("button")].some(button => button.textContent === "Baixar relatório pronto")).toBe(false);
+  await act(async () => { pdf.click(); });
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(file.download).toHaveBeenCalledTimes(2);
   await act(async () => { root.unmount(); });
 });
 
