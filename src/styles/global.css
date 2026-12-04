@@ -2086,6 +2086,53 @@ small,
   width: 100%;
   margin-inline: auto;
 }
+.wall-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.wall-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #3d7868;
+  border-radius: 999px;
+  color: #c8f9e5;
+  background: #15372f;
+  font-size: 0.9rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.wall-live-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  flex: none;
+  border-radius: 50%;
+  background: #72e3b6;
+  box-shadow: 0 0 0 0 #72e3b666;
+  animation: wall-live-pulse 2s ease-out infinite;
+}
+.wall-live--paused {
+  color: #f3d8b2;
+  border-color: #80653f;
+  background: #362b1e;
+}
+.wall-live--paused .wall-live-dot {
+  background: #e1ab69;
+  animation: none;
+}
+@keyframes wall-live-pulse {
+  50% {
+    box-shadow: 0 0 0 0.45rem #72e3b600;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wall-live-dot {
+    animation: none;
+  }
+}
 .tv-wall h1 {
   margin: 0.35rem 0 0.5rem;
   color: inherit;
@@ -2204,9 +2251,266 @@ small,
   display: grid;
   gap: var(--space-2);
 }
+.tv-wall-config {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.wall-config-heading {
+  align-items: center;
+}
+.wall-config-heading h1 {
+  margin-bottom: 0.4rem;
+}
+.wall-config-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-primary-deep);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wall-config-open:hover {
+  background: var(--color-primary-subtle);
+}
+.wall-config-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(19rem, 0.75fr);
+  align-items: start;
+  gap: var(--space-5);
+}
+.wall-config-form fieldset {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.wall-config-card {
+  min-width: 0;
+  padding: clamp(1rem, 2vw, 1.6rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px var(--color-shadow-soft);
+}
+.wall-config-card-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.wall-config-card-heading h2 {
+  display: inline;
+  margin: 0 0 0 0.65rem;
+  font-size: 1.2rem;
+}
+.wall-config-card-heading p {
+  margin: 0.4rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+.wall-config-step,
+.wall-config-count {
+  color: var(--color-primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.wall-config-step {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  background: var(--color-primary-subtle);
+}
+.wall-config-count {
+  align-self: start;
+  padding: 0.35rem 0.65rem;
+  border-radius: 999px;
+  background: var(--color-primary-subtle);
+  white-space: nowrap;
+}
+.wall-config-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+.wall-config-metric {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.7rem;
+  cursor: pointer;
+}
+.wall-config-metric:has(input:checked) {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-subtle);
+}
+.wall-config-metric input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+}
+.wall-config-metric span {
+  display: grid;
+  gap: 0.15rem;
+}
+.wall-config-metric strong {
+  line-height: 1.3;
+}
+.wall-config-metric small,
+.wall-config-fields small {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+.tv-wall-config .wall-sector-selector {
+  margin: 0 0 1.2rem;
+}
+.tv-wall-config .wall-sector-trigger {
+  width: 100%;
+}
+.wall-config-fields {
+  max-width: none;
+}
+.wall-config-order {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wall-config-order li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.65rem;
+}
+.wall-config-order li > span:nth-child(2) {
+  flex: 1;
+  font-weight: 600;
+}
+.wall-config-order-number {
+  color: var(--color-primary);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+.wall-config-order li > div {
+  display: flex;
+  gap: 0.35rem;
+}
+.wall-config-order button {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.wall-config-order button:hover:not(:disabled) {
+  border-color: var(--color-primary-border);
+  color: var(--color-primary);
+}
+.wall-config-order button:disabled {
+  opacity: 0.35;
+}
+.wall-config-empty,
+.wall-config-preview-empty {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.wall-config-save {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem 0;
+  color: var(--color-text-muted);
+  font-size: 0.86rem;
+}
+.wall-config-preview {
+  position: sticky;
+  top: 1rem;
+  min-width: 0;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+.wall-config-preview-heading {
+  margin-bottom: 1rem;
+}
+.wall-config-preview-heading h2 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 1.2rem;
+}
+.wall-config-preview-heading p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+.wall-config-preview-tag {
+  color: var(--color-primary);
+  font-size: 0.73rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.wall-config-preview .wall-tiles {
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+}
+.wall-config-preview .wall-tiles article {
+  min-height: 5rem;
+  padding: 0.9rem 1rem;
+  box-shadow: none;
+}
+.wall-config-preview .wall-tiles h2 {
+  margin-bottom: 0.35rem;
+  font-size: 0.95rem;
+}
+.wall-config-preview .wall-tile-state {
+  margin: 0;
+  color: var(--wall-muted);
+  font-size: 0.8rem;
+}
+.wall-score-scale {
+  margin-left: 0.15em;
+  color: var(--wall-muted);
+  font-size: 0.3em;
+  font-weight: 600;
+  vertical-align: baseline;
+}
+@media (max-width: 980px) {
+  .wall-config-layout {
+    grid-template-columns: 1fr;
+  }
+  .wall-config-preview {
+    position: static;
+  }
+}
 @media (max-width: 600px) {
   .wall-config-fields {
     grid-template-columns: 1fr;
+  }
+  .wall-config-metrics {
+    grid-template-columns: 1fr;
+  }
+  .wall-config-heading {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 .wall-tile-state {

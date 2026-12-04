@@ -7,6 +7,13 @@ import { ApiError, api } from "../../services/http";
 import { sectorsService } from "../sectors/sectors";
 
 const titles = { completionRate: "Taxa de conclusão", npsMean: "Média NPS", npsGroups: "Classificação do NPS", totalEvaluations: "Total de avaliações", evaluationTrend: "Evolução das avaliações" };
+const descriptions: Record<Metric, string> = {
+  completionRate: "Percentual de respostas concluídas",
+  npsMean: "Nota média de 0 a 10",
+  npsGroups: "Promotores, neutros e detratores",
+  totalEvaluations: "Volume de avaliações recebidas",
+  evaluationTrend: "Avaliações ao longo do período",
+};
 type Metric = keyof typeof titles;
 interface Settings {periodDays: number; refreshSeconds: number; indicators: Metric[]; sectorIds: number[]}
 const configPath = "/api/tv-wall/config";
@@ -19,7 +26,7 @@ function Tiles({ indicators, preview = false }: {indicators: Indicator[]; previe
       <div className="wall-bars" role="img" aria-label="Distribuição das classificações NPS"><dl>{[["Promotores", item.value!.promoters, "promoters"], ["Neutros", item.value!.passives, "passives"], ["Detratores", item.value!.detractors, "detractors"]].map(([label, value, kind]) =>
         <div className={`wall-bar wall-bar--${kind}`} key={label}><dt>{label}</dt><dd><span style={{width: `${Math.round(Number(value) / Math.max(item.value!.promoters, item.value!.passives, item.value!.detractors, 1) * 100)}%`}} /><strong>{value}%</strong></dd></div>)}</dl></div> : item.id === "evaluationTrend" ?
       <div className="wall-trend" role="img" aria-label={`Avaliações por dia: ${item.value!.map(point => `${point.date}: ${point.count}`).join(", ")}`}><div className="wall-trend-track">{item.value!.map(point => <div className="wall-trend-day" key={point.date} title={`${point.date}: ${point.count} avaliações`}><span className="wall-trend-count">{point.count}</span><span className="wall-trend-bar" style={{height: `${Math.max(2, point.count / Math.max(...item.value!.map(day => day.count), 1) * 100)}%`}} /><span className="wall-trend-date">{point.date.slice(8)}/{point.date.slice(5,7)}</span></div>)}</div></div> :
-      <strong>{item.id === "npsMean" ? item.value.toFixed(1) : item.value}{item.id === "completionRate" && "%"}</strong>}
+      <strong>{item.id === "npsMean" ? item.value.toFixed(1) : item.value}{item.id === "completionRate" && "%"}{item.id === "npsMean" && <small className="wall-score-scale">/10</small>}</strong>}
   </article>)}</div>;
 }
 
@@ -98,15 +105,16 @@ export function TvWall() {
     setSseHealthy(false);
   }, [wall.data]);
   const rateLimited = wall.error instanceof ApiError && (wall.error.status === 429 || wall.error.code === "TV_WALL_RATE_LIMITED");
+  const live = Boolean(display && (sseHealthy || !wall.isError));
   return <main className="tv-wall">
     <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{display && <p>Últimos {display.periodDays} dias · atualização automática</p>}</div>
-      {document.fullscreenEnabled && <button onClick={async () => {
+      <div className="wall-header-actions">{display && <span className={`wall-live${live ? "" : " wall-live--paused"}`} role="status"><span className="wall-live-dot" aria-hidden="true" />{live ? "Ao vivo" : "Atualização interrompida"}</span>}{document.fullscreenEnabled && <button onClick={async () => {
         try {
           if (document.fullscreenElement) await document.exitFullscreen();
           else await document.documentElement.requestFullscreen();
           setFullscreenError(false);
         } catch {setFullscreenError(true);}
-      }}>Alternar tela cheia</button>}</header>
+      }}>Alternar tela cheia</button>}</div></header>
     {fullscreenError && <p role="status">Tela cheia indisponível neste navegador.</p>}
     {wall.isPending && !display && <LoadingState/>}{wall.isError && !sseHealthy && <p role="alert">{rateLimited ? "Atualização temporariamente limitada." : "Não foi possível atualizar os indicadores"}</p>}{display && (display.indicators.length ? <Tiles indicators={display.indicators}/> : <p>Nenhum indicador publicado.</p>)}
   </main>;
@@ -139,23 +147,25 @@ export function TvWallConfig({userId}: {userId: number}) {
     update({indicators: order});
   };
   const submit = (event: FormEvent) => {event.preventDefault(); save.mutate(settings);};
-  return <section className="tv-wall-config"><h1>Configuração da TV</h1>
-    <form className="fhdod-profile-card" onSubmit={submit}><fieldset disabled={save.isPending}>
-      <legend>Indicadores públicos</legend>
-      {(Object.keys(titles) as Metric[]).map(id => <label className="d-block" key={id}><input type="checkbox" checked={settings.indicators.includes(id)} onChange={() => toggle(id)}/> {titles[id]}</label>)}
-      <div className="my-3"><ConfigSectorSelector ids={sectorIds} names={sectorNames} selected={settings.sectorIds} onChange={ids => update({sectorIds: ids})} /></div>
-      {settings.indicators.length > 0 && settings.sectorIds.length === 0 && <Alert tone="warning">Selecione ao menos um setor para publicar indicadores.</Alert>}
-      <div className="wall-config-fields"><label>Período em dias<input type="number" className="form-control" min="1" max="90" required value={settings.periodDays || ""} onChange={event => update({periodDays: Number(event.target.value)})}/></label>
-        <label>Atualização em segundos<input type="number" className="form-control" min="30" max="3600" required value={settings.refreshSeconds || ""} onChange={event => update({refreshSeconds: Number(event.target.value)})}/></label></div>
-      <h2 className="mt-3">Ordem de exibição</h2>
-      <ol>{settings.indicators.map((id,index) => <li key={id}>{titles[id]} <button type="button" disabled={!index} aria-label={`Antecipar ${titles[id]}`} onClick={() => move(index,-1)}>↑</button> <button type="button" disabled={index === settings.indicators.length-1} aria-label={`Adiar ${titles[id]}`} onClick={() => move(index,1)}>↓</button></li>)}</ol>
+  return <section className="tv-wall-config">
+    <div className="fhdod-page-heading wall-config-heading"><div><p className="eyebrow">Painel público</p><h1>Configuração da TV Wall</h1><p>Escolha o que aparece na TV e acompanhe a composição antes de salvar.</p></div><a className="wall-config-open" href="/tv-wall" target="_blank" rel="noreferrer">Abrir TV pública <span aria-hidden="true">↗</span></a></div>
+    <div className="wall-config-layout"><form className="wall-config-form" onSubmit={submit}><fieldset disabled={save.isPending}>
+      <section className="wall-config-card"><div className="wall-config-card-heading"><div><span className="wall-config-step">01</span><h2>Indicadores</h2><p>Selecione os dados que serão exibidos.</p></div><span className="wall-config-count">{settings.indicators.length} de 5</span></div>
+        <div className="wall-config-metrics">{(Object.keys(titles) as Metric[]).map(id => <label className="wall-config-metric" key={id}><input type="checkbox" checked={settings.indicators.includes(id)} onChange={() => toggle(id)}/><span><strong>{titles[id]}</strong><small>{descriptions[id]}</small></span></label>)}</div>
+      </section>
+      <section className="wall-config-card"><div className="wall-config-card-heading"><div><span className="wall-config-step">02</span><h2>Setores e período</h2><p>Defina quais dados entram no painel.</p></div></div>
+        <ConfigSectorSelector ids={sectorIds} names={sectorNames} selected={settings.sectorIds} onChange={ids => update({sectorIds: ids})} />
+        {settings.indicators.length > 0 && settings.sectorIds.length === 0 && <Alert tone="warning">Selecione ao menos um setor para publicar indicadores.</Alert>}
+        <div className="wall-config-fields"><label>Período em dias<input type="number" className="form-control" min="1" max="90" required value={settings.periodDays || ""} onChange={event => update({periodDays: Number(event.target.value)})}/><small>De 1 a 90 dias</small></label>
+          <label>Atualização em segundos<input type="number" className="form-control" min="30" max="3600" required value={settings.refreshSeconds || ""} onChange={event => update({refreshSeconds: Number(event.target.value)})}/><small>De 30 a 3600 segundos</small></label></div>
+      </section>
+      <section className="wall-config-card"><div className="wall-config-card-heading"><div><span className="wall-config-step">03</span><h2>Ordem de exibição</h2><p>Organize a sequência dos indicadores na TV.</p></div></div>
+        {settings.indicators.length ? <ol className="wall-config-order">{settings.indicators.map((id,index) => <li key={id}><span className="wall-config-order-number">{String(index + 1).padStart(2,"0")}</span><span>{titles[id]}</span><div><button type="button" disabled={!index} aria-label={`Antecipar ${titles[id]}`} onClick={() => move(index,-1)}>↑</button><button type="button" disabled={index === settings.indicators.length-1} aria-label={`Adiar ${titles[id]}`} onClick={() => move(index,1)}>↓</button></div></li>)}</ol> : <p className="wall-config-empty">Selecione indicadores para definir a ordem.</p>}
+      </section>
       {settings.sectorIds.length > 200 && <Alert tone="warning">Selecione até 200 setores.</Alert>}
-      <Button type="submit" loading={save.isPending} disabled={settings.sectorIds.length > 200 || (settings.indicators.length > 0 && settings.sectorIds.length === 0)}>Salvar configuração</Button>
+      {save.isError && <Alert tone="danger">{save.error.message}</Alert>}{save.isSuccess && <Alert tone="success">Configuração salva.</Alert>}
+      <div className="wall-config-save"><span>As alterações só aparecem na TV após salvar.</span><Button type="submit" loading={save.isPending} disabled={settings.sectorIds.length > 200 || (settings.indicators.length > 0 && settings.sectorIds.length === 0)}>Salvar configuração</Button></div>
     </fieldset></form>
-    {save.isError && <Alert tone="danger">{save.error.message}</Alert>}
-    {save.isSuccess && <Alert tone="success">Configuração salva.</Alert>}
-    <h2 className="mt-3">Pré-visualização da composição</h2>
-    {settings.indicators.length ? <Tiles preview indicators={settings.indicators.map(id => ({id,value:null,status:"no_data"}))}/> : <p>Exibição desativada.</p>}
-    <a href="/tv-wall" target="_blank" rel="noreferrer">Abrir TV pública</a>
+    <aside className="wall-config-preview"><div className="wall-config-preview-heading"><span className="wall-config-preview-tag">Prévia</span><h2>Composição da TV</h2><p>Ordem e indicadores selecionados. Os números aparecem após salvar.</p></div>{settings.indicators.length ? <Tiles preview indicators={settings.indicators.map(id => ({id,value:null,status:"no_data"}))}/> : <p className="wall-config-preview-empty">Nenhum indicador selecionado.</p>}</aside></div>
   </section>;
 }

@@ -27,6 +27,8 @@ it("consulta apenas a rota pública sem cookies e recupera após falha no interv
   expect(resume).not.toHaveBeenCalled();
   expect(host.querySelector(".wall-sector-selector")).toBeNull();
   expect(host.textContent).toContain("0.0");
+  expect(host.querySelector(".wall-score-scale")?.textContent).toBe("/10");
+  expect(host.querySelector(".wall-live")?.textContent).toBe("Ao vivo");
   expect(host.textContent).toContain("Últimos 7 dias · atualização automática");
   expect(host.textContent).not.toContain("dias completos");
   expect(host.textContent).toContain("Sem dados no período");
@@ -35,6 +37,7 @@ it("consulta apenas a rota pública sem cookies e recupera após falha no interv
   expect(host.textContent).not.toContain("texto privado");
   await act(async () => vi.advanceTimersByTimeAsync(30005));
   expect(host.textContent).toContain("Não foi possível atualizar os indicadores");
+  expect(host.querySelector(".wall-live")?.textContent).toBe("Atualização interrompida");
   await act(async () => vi.advanceTimersByTimeAsync(30005));
   expect(host.textContent).toContain("0.0");
   await act(async () => root.unmount());
@@ -81,11 +84,12 @@ it("consulta HTTP a cada 30 segundos com SSE ativo, sem duplicar conexão", asyn
   expect(request).toHaveBeenCalledTimes(1);
   const send=(value:number,refreshSeconds=30)=>sources[0].listeners.get("indicators")?.({data:JSON.stringify({periodDays:7,refreshSeconds,indicators:[{id:"npsMean",value,status:"available"}]})} as MessageEvent);
   await act(async()=>send(10));
-  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("10.0");
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("10.0/10");
+  expect(host.querySelector(".wall-live")?.textContent).toBe("Ao vivo");
   current=2;
   await act(async()=>vi.advanceTimersByTimeAsync(30005));
   expect(request).toHaveBeenCalledTimes(2);
-  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("2.0");
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("2.0/10");
   await act(async()=>vi.advanceTimersByTimeAsync(30005));
   expect(request).toHaveBeenCalledTimes(3);
   expect(sources).toHaveLength(1);
@@ -96,9 +100,9 @@ it("consulta HTTP a cada 30 segundos com SSE ativo, sem duplicar conexão", asyn
   await act(async()=>vi.advanceTimersByTimeAsync(30005));
   expect(request).toHaveBeenCalledTimes(4);
   sources[0].onerror?.();
-  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("2.0");
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("2.0/10");
   await act(async()=>send(0));
-  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("0.0");
+  expect(host.querySelector(".wall-tile strong")?.textContent).toBe("0.0/10");
   await act(async()=>root.unmount());
   expect(sources[0].close).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(60000);
