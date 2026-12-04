@@ -30,6 +30,15 @@ describe("novas integrações", () => {
     }
     expect(new URL(request.mock.calls[2][0] as string,"http://local.test").searchParams.get("limit")).toBe("3");
   });
+  it("usa sectorIds em overview e dropouts sem recalcular o retorno", async () => {
+    const response = { consolidated: { satisfaction: { responses: 12, mean: 4.3 } }, sectors: [] };
+    const request = vi.spyOn(api,"request").mockResolvedValue(response);
+    const filter = {from:"2026-11-01T03:00:00.000Z",to:"2026-12-01T03:00:00.000Z",sectorIds:[2,4]};
+    expect(await analyticsService.overview(filter)).toBe(response);
+    await analyticsService.dropouts(filter);
+    expect(request.mock.calls.map(call => new URL(call[0] as string,"http://local.test").pathname)).toEqual(["/api/analytics/overview","/api/analytics/dropouts"]);
+    for (const [path] of request.mock.calls) expect(new URL(path as string,"http://local.test").searchParams.get("sectorIds")).toBe("2,4");
+  });
   it("sinaliza contrato legado sem interromper a renderização", async () => {
     vi.spyOn(api, "request").mockResolvedValue({sessions:{started:0}});
     await expect(analyticsService.dashboard({from:"2026-11-01T03:00:00Z",to:"2026-12-01T03:00:00Z"})).rejects.toThrow("API ainda não disponibiliza");

@@ -1,11 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { Alert, LoadingState } from "../../components/ui/Feedback";
 import { Button } from "../../components/ui/Button";
-import { loadPublicDisplay, type Indicator } from "./tvDisplay";
+import { loadPublicDisplay, parsePublicDisplay, type Display, type Indicator } from "./tvDisplay";
 import { ApiError, api } from "../../services/http";
 import { sectorsService } from "../sectors/sectors";
-import { AnalyticsPage } from "../analytics/AnalyticsPage";
 import { useAuth } from "../auth/AuthContext";
 
 const titles = { completionRate: "Taxa de conclusão", nps: "Índice NPS", npsGroups: "Classificação do NPS" };
@@ -26,16 +25,37 @@ function Tiles({ indicators, preview = false }: {indicators: Indicator[]; previe
 export function TvWall() {
   const {status, user} = useAuth();
   const [fullscreenError, setFullscreenError] = useState(false);
+  const [live, setLive] = useState<Display>();
+  const [connectionError, setConnectionError] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const config = useQuery({queryKey: ["tv-wall-public-filter-config", user?.id], queryFn: () => api.request<Settings>(configPath), enabled: status === "authenticated" && user?.role === "superuser", retry: false});
+  const allowedIds = config.data?.sectorIds ?? [];
+  const validSelection = selectedIds.length === 0 || selectedIds.every(id => allowedIds.includes(id));
+  useEffect(() => {
+    if (status !== "anonymous" && status !== "unavailable" && status !== "authenticated") return;
+    if (typeof EventSource === "undefined") return;
+    if (!validSelection) return;
+    const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+    const query = selectedIds.length ? `?sectorIds=${selectedIds.join(",")}` : "";
+    const source = new EventSource(`${base}/api/public/tv-wall/events${query}`);
+    source.addEventListener("indicators", event => {
+      try { setLive(parsePublicDisplay(JSON.parse((event as MessageEvent).data))); setConnectionError(false); }
+      catch { setConnectionError(true); }
+    });
+    source.addEventListener("refresh-error", () => setConnectionError(true));
+    source.onerror = () => setConnectionError(true);
+    return () => { source.close(); setLive(undefined); };
+  }, [status, selectedIds, validSelection]);
   const wall = useQuery({
-    queryKey: ["public-tv-wall"],
-    queryFn: ({signal}) => loadPublicDisplay(signal),
-    enabled: status === "anonymous" || status === "unavailable",
-    refetchInterval: query => (query.state.data?.refreshSeconds ?? 60) * 1000,
-    refetchIntervalInBackground: true, retry: false, gcTime: 0,
+    queryKey: ["public-tv-wall", selectedIds],
+    queryFn: ({signal}) => loadPublicDisplay(signal, selectedIds),
+    enabled: status !== "checking" && !live && (typeof EventSource === "undefined" || connectionError),
+    retry: false, staleTime: 60000,
+    refetchInterval: typeof EventSource === "undefined" ? 60000 : false,
   });
   const rateLimited = wall.error instanceof ApiError && (wall.error.status === 429 || wall.error.code === "TV_WALL_RATE_LIMITED");
   return <main className="tv-wall">
-    <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{(status === "anonymous" || status === "unavailable") && wall.isSuccess && <p>Últimos {wall.data.periodDays} dias completos · atualização automática</p>}</div>
+    <header><div className="wall-brand"><span className="wall-kicker">FHDOD · PAINEL INSTITUCIONAL</span><h1>Experiência do paciente</h1>{(status === "anonymous" || status === "unavailable") && (live ?? wall.data) && <p>Últimos {(live ?? wall.data)!.periodDays} dias completos · atualização automática</p>}</div>
       {document.fullscreenEnabled && <button onClick={async () => {
         try {
           if (document.fullscreenElement) await document.exitFullscreen();
@@ -44,10 +64,11 @@ export function TvWall() {
         } catch {setFullscreenError(true);}
       }}>Alternar tela cheia</button>}</header>
     {fullscreenError && <p role="status">Tela cheia indisponível neste navegador.</p>}
+    {connectionError && <p role="status">Conexão ao vivo interrompida. Reconectando…</p>}
+    {config.data && <label className="form-label">Setores exibidos<select className="form-select" multiple size={Math.min(4, Math.max(2, allowedIds.length))} value={selectedIds.map(String)} onChange={event => setSelectedIds(Array.from(event.target.selectedOptions, option => Number(option.value)))}>{allowedIds.map(id => <option key={id} value={id}>Setor {id}</option>)}</select><small>Nenhum selecionado: visão geral autorizada.</small></label>}
     {status === "checking" && <LoadingState/>}
     {status === "unavailable" && <p role="alert">Não foi possível verificar a sessão administrativa. Exibindo somente o painel público.</p>}
-    {status === "authenticated" && user && (user.mustChangePassword ? <p>Atualize sua senha para consultar os indicadores.</p> : <AnalyticsPage userId={user.id} canManage={user.role === "superuser"} />)}
-    {(status === "anonymous" || status === "unavailable") && <>{wall.isPending && <LoadingState/>}{wall.isError && <p role="alert">{rateLimited ? "Atualização temporariamente limitada. O painel tentará novamente automaticamente." : "Falha ao atualizar os indicadores. Uma nova tentativa será feita automaticamente."}</p>}{wall.isSuccess && (wall.data.indicators.length ? <Tiles indicators={wall.data.indicators}/> : <p>Nenhum indicador publicado.</p>)}</>}
+    {status !== "checking" && <>{wall.isPending && !live && <LoadingState/>}{wall.isError && !live && <p role="alert">{rateLimited ? "Atualização temporariamente limitada." : "Falha ao atualizar os indicadores. Aguarde a reconexão."}</p>}{(live ?? wall.data) && ((live ?? wall.data)!.indicators.length ? <Tiles indicators={(live ?? wall.data)!.indicators}/> : <p>Nenhum indicador publicado.</p>)}</>}
   </main>;
 }
 

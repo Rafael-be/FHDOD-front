@@ -92,7 +92,7 @@ describe("PublicSubmissionPage satisfaction scale", () => {
     expect(close).toHaveBeenCalledOnce();
     expect(button("Reiniciar formulário").disabled).toBe(true);
     await act(async () => finishClose({ sessionId: "session-1", status: "closed" }));
-    expect(close).toHaveBeenCalledWith("session-1", "token-1");
+    expect(close).toHaveBeenCalledWith("session-1", "token-1", { questionId: 14, questionVersionId: 15 });
     expect(container.querySelector("h1")?.textContent).toBe("Satisfação inicial");
     expect(container.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
     await act(async () => button("4").click());

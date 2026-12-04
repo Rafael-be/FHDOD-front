@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/ui/Button";
 import { BaseModal } from "../../components/ui/BaseModal";
 import { Alert, EmptyState, ErrorState, LoadingState } from "../../components/ui/Feedback";
@@ -17,8 +18,10 @@ const errorMessage = (cause: unknown) => cause instanceof ApiError ? cause.messa
 const formatPublishedAt = (value: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 
 export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageStandards?: boolean }) {
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<FormDraft | null>(null);
   const [sector, setSector] = useState<Sector | null>(null);
+  const [allSectors, setAllSectors] = useState<Sector[]>([]);
   const [items, setItems] = useState<DraftItem[]>([]);
   const [readiness, setReadiness] = useState<DraftReadiness | null>(null);
   const [versions, setVersions] = useState<FormVersion[]>([]);
@@ -35,6 +38,7 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   const [dirty, setDirty] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
   const [readinessKey, setReadinessKey] = useState("");
   const pendingNavigation = useRef<(() => void) | null>(null);
 
@@ -44,9 +48,16 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
       formDraftService.history(sectorId), questionsService.catalog(sectorId),
       sectorsService.list(),
     ]);
+    const catalogItems = [...available.items];
+    let loadedPage = available.page;
+    while (catalogItems.length < available.total) {
+      const next = await questionsService.catalog(sectorId, ++loadedPage);
+      if (!next.items.length) break;
+      catalogItems.push(...next.items);
+    }
     const normalizedItems = normalizeDraftItems(state.items);
-    setDraft(state); setSector(sectors.find((item) => item.id === sectorId) ?? null); setItems(normalizedItems); setReadiness(ready); setReadinessKey(readinessFingerprint(state.revision, normalizedItems)); setVersions(history);
-    setCatalog(available.items.filter((item) => !item.deletedAt)); setCatalogPage(1); setCatalogTotal(available.total);
+    setDraft(state); setSector(sectors.find((item) => item.id === sectorId) ?? null); setAllSectors(sectors); setItems(normalizedItems); setReadiness(ready); setReadinessKey(readinessFingerprint(state.revision, normalizedItems)); setVersions(history);
+    setCatalog(catalogItems.filter((item) => !item.deletedAt)); setCatalogPage(loadedPage); setCatalogTotal(available.total);
     setDirty(false); setConflict(false);
   }, [sectorId]);
   useEffect(() => { load().catch((cause) => setError(errorMessage(cause))); }, [load]);
@@ -90,9 +101,13 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   });
   const publish = () => run(async () => {
     if (!draft || dirty || draft.draftStatus !== "drafting") return;
-    if (!window.confirm("Publicar esta revisão para novas avaliações?")) return;
     const result = await formDraftService.publish(sectorId, draft.revision);
-    await load(); setMessage(result.published ? `Versão ${result.versionNumber} publicada.` : "Nenhuma mudança na versão publicada.");
+    setPublishConfirmOpen(false); await load();
+    if (result.published) {
+      await queryClient.invalidateQueries({ queryKey: ["analytics-overview"], refetchType: "none" });
+      await queryClient.invalidateQueries({ queryKey: ["analytics-dropouts"], refetchType: "none" });
+    }
+    setMessage(result.published ? `Versão ${result.versionNumber} publicada.` : "Nenhuma mudança na versão publicada.");
   });
   const restore = (versionId: number) => run(async () => {
     if (!draft || dirty || !window.confirm("Copiar esta versão histórica para o rascunho? A publicação continuará manual.")) return;
@@ -109,6 +124,10 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   if (error && !draft) return <ErrorState />;
   if (!draft) return <LoadingState />;
   const available = catalog.filter((question) => !items.some((item) => item.questionId === question.id));
+  const sharedChanges = items.flatMap(item => {
+    const original = catalog.find(question => question.id === item.questionId);
+    return original && original.scope !== "sector_only" && original.text.trim() !== item.text.trim() ? [original] : [];
+  });
   return <section>
     <div className="fhdod-editor-intro"><div className="fhdod-page-heading"><div><p className="eyebrow">Setor {sectorId}</p><h1>Editor do formulário</h1>
       <p>Vigente: {draft.publishedVersionId ? `versão ID ${draft.publishedVersionId}` : "sem publicação"} · Rascunho: {draft.draftStatus === "drafting" ? `revisão ${draft.revision}` : "nenhum"}</p>
@@ -143,13 +162,17 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
     <div className="fhdod-editor-actions d-flex flex-wrap gap-2 mb-3"><Button type="button" variant="secondary" disabled={busy || readinessKey === readinessFingerprint(draft.revision, items)} onClick={() => { void run(async () => { setReadiness(await formDraftService.readiness(sectorId)); setReadinessKey(readinessFingerprint(draft.revision, items)); }); }}>Verificar prontidão</Button>
       <Button type="button" variant="secondary" loading={busy} disabled={!dirty || conflict} onClick={() => { void save(); }}>Salvar rascunho</Button>
       <Button type="button" variant="tertiary" disabled={busy || (draft.draftStatus !== "drafting" && !dirty)} onClick={() => { void discard(); }}>Descartar</Button>
-      <Button type="button" disabled={busy || dirty || conflict || draft.draftStatus !== "drafting" || readiness?.status !== "active"} onClick={() => { void publish(); }}>Publicar</Button></div>
+      <Button type="button" disabled={busy || dirty || conflict || draft.draftStatus !== "drafting" || readiness?.status !== "active"} onClick={() => setPublishConfirmOpen(true)}>Publicar</Button></div>
     {readiness && <Alert tone={readiness.status === "active" ? "success" : "warning"}>{readiness.status === "active" ? "Configuração pronta para publicação." : `Pendente: ${readiness.missingRequirements.map(requirement).join(", ")}`}</Alert>}
     <section className="fhdod-profile-card mt-3"><h2 className="h5">Histórico de versões</h2>
       {versions.length === 0 ? <p>Nenhuma versão publicada.</p> : versions.map((version) => <div className="d-flex justify-content-between gap-2 border-bottom py-2" key={version.id}><span>Versão {version.versionNumber}{version.current ? " · vigente" : ""}<small className="d-block text-secondary">Publicada em {formatPublishedAt(version.publishedAt)}</small></span><Button type="button" variant="tertiary" aria-expanded={expandedVersionId === version.id} onClick={() => { if (expandedVersionId === version.id) { setExpandedVersionId(null); setSelectedVersion(null); return; } void run(async () => { setSelectedVersion(await formDraftService.version(sectorId, version.id)); setExpandedVersionId(version.id); }); }}>{expandedVersionId === version.id ? "Fechar" : "Visualizar"}</Button></div>)}
       {selectedVersion && expandedVersionId === selectedVersion.versionId && <div className="mt-3"><h3 className="h6">Versão {versions.find((version) => version.id === selectedVersion.versionId)?.versionNumber ?? selectedVersion.versionId}</h3><QuestionPreview items={selectedVersion.items} /><Button type="button" disabled={busy || dirty || conflict} onClick={() => { void restore(selectedVersion.versionId); }}>Restaurar para rascunho</Button></div>}
     </section>
     <SectorQrDialog sector={qrOpen ? sector : null} onClose={() => setQrOpen(false)} />
+    <BaseModal open={publishConfirmOpen} title={sharedChanges.length ? "Publicar alteração compartilhada?" : "Publicar formulário?"} busy={busy} onRequestClose={() => setPublishConfirmOpen(false)}>
+      {sharedChanges.length ? <><p>Esta alteração será aplicada a todos os setores que utilizam as perguntas abaixo. Os formulários publicados desses setores serão atualizados automaticamente.</p><ul>{sharedChanges.map(question => <li key={question.id}>{question.isNps ? "NPS global" : question.scope === "all_sectors" ? "Pergunta global" : "Pergunta compartilhada"}: {question.text}{question.scope === "selected_sectors" && question.associations?.length ? ` · setores vinculados: ${question.associations.map(item => allSectors.find(sector => sector.id === item.sectorId)?.name ?? item.sectorId).join(", ")}` : ""}</li>)}</ul></> : <p>Publicar esta revisão para novas avaliações?</p>}
+      <div className="d-flex justify-content-end gap-2"><Button type="button" variant="tertiary" onClick={() => setPublishConfirmOpen(false)}>Cancelar</Button><Button type="button" loading={busy} onClick={() => { void publish(); }}>Confirmar publicação</Button></div>
+    </BaseModal>
     <BaseModal open={showLeaveConfirm} title="Alterações não salvas" onRequestClose={() => setShowLeaveConfirm(false)}>
       <p>Você possui alterações no formulário que ainda não foram salvas. Se sair agora, essas alterações serão perdidas.</p>
       <div className="d-flex flex-wrap justify-content-end gap-2"><Button type="button" variant="tertiary" onClick={() => setShowLeaveConfirm(false)}>Continuar editando</Button><Button type="button" variant="destructive" onClick={leaveWithoutSaving}>Sair sem salvar</Button></div>

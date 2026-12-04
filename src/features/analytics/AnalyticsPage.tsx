@@ -3,7 +3,7 @@ import { Alert, EmptyState, LoadingState } from "../../components/ui/Feedback";
 import { Button } from "../../components/ui/Button";
 import { useQuery } from "@tanstack/react-query";
 import { CriticalRanking, QuestionDistribution, SatisfactionHeatmap, ShiftOverview } from "./AnalyticsInsights";
-import { npsMean, satisfaction } from "./analyticsMetrics";
+import { npsMean } from "./analyticsMetrics";
 import { sectorsService, type Sector } from "../sectors/sectors";
 import { analyticsService, completionIndicators, type AnalyticsDashboard, type AnalyticsFilter } from "./analytics";
 import { shiftNames, type ShiftName } from "./analyticsAggregation";
@@ -13,7 +13,7 @@ const decimal = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1});
 const integer = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 0});
 const format = (value: number | null, digits = 1) => value === null ? "Indisponível" : (digits ? decimal : integer).format(value);
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-const monthStart = () => `${today().slice(0, 7)}-01`;
+const defaultStart = () => new Date(Date.parse(`${today()}T00:00:00Z`) - 29 * 86400000).toISOString().slice(0, 10);
 
 function Card({ label, value, priority = false }: { label: string; value: string; priority?: boolean }) {
   return <article className="fhdod-profile-card fhdod-kpi" data-priority={priority ? "high" : "normal"}><small>{label}</small><strong>{value}</strong></article>;
@@ -46,7 +46,7 @@ function dateFilter(from: string, to: string): AnalyticsFilter {
   };
 }
 export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userId: number }) {
-  const [from, setFrom] = useState(monthStart);
+  const [from, setFrom] = useState(defaultStart);
   const [to, setTo] = useState(today);
   const [sectorId, setSectorId] = useState("");
   const [shift, setShift] = useState<"" | ShiftName>("");
@@ -57,9 +57,10 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
   const scope = [userId, canManage];
   const activeFilter: AnalyticsFilter = appliedShift ? { ...filter, shiftName: appliedShift } : filter;
   const sectors = useQuery({ queryKey: ["sectors", ...scope], queryFn: () => sectorsService.list(), retry: false, staleTime: 60000 });
-  const dashboard = useQuery({ queryKey: ["dashboard", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.dashboard(activeFilter, signal), retry: false, staleTime: 60000 });
+  const overview = useQuery({ queryKey: ["analytics-overview", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.overview(activeFilter, signal), retry: false, staleTime: 60000 });
   const singleSector = activeFilter.sectorId ?? null;
-  const heatmap = useQuery({ queryKey: ["analytics-heatmap", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.heatmap(activeFilter,signal), retry: false, staleTime: 60000 });
+  const heatmap = { isPending: overview.isPending, isError: overview.isError, error: overview.error, data: overview.data?.sectors };
+  const dropouts = useQuery({ queryKey: ["analytics-dropouts", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.dropouts(activeFilter, signal), retry: false, staleTime: 60000 });
   const distribution = useQuery({ queryKey: ["analytics-question-distribution", ...scope, activeFilter], queryFn: ({signal}) => analyticsService.questionDistribution(activeFilter,signal), enabled: singleSector !== null, retry: false, staleTime: 60000 });
   const critical = useQuery({ queryKey: ["analytics-critical", ...scope, activeFilter, criticalLimit], queryFn: ({signal}) => analyticsService.criticalQuestions(activeFilter,criticalLimit,signal), retry: false, staleTime: 60000 });
   const apply = (event: FormEvent) => {
@@ -78,17 +79,16 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
   const names = new Map(available.map((sector) => [sector.id, sector.name]));
   const name = (id: number) => names.get(id) ?? `Setor ${id}`;
   const selected = filter.sectorId ? [filter.sectorId] : [...names.keys()];
-  const data = dashboard.isError ? undefined : dashboard.data;
+  const data = overview.isError ? undefined : overview.data?.consolidated;
   const completion = data ? completionIndicators(data) : null;
 
   const notes = data?.distribution.filter(row => !row.is_nps) ?? [];
   const noteBuckets = [1, 2, 3, 4, 5].map(score => ({score, responses: notes.find(row => row.score === score)?.responses ?? 0}));
-  const ratings = data ? satisfaction(data) : null;
   const meanNps = data ? npsMean(data) : null;
   const percentage = (value: number | null) => value === null ? "Sem respostas" : `${format(value)}%`;
   const completionPercentage = (value: number | null | undefined) => value == null ? "Indisponível" : value > 0 && value < 100 && decimal.format(value) === "100" ? "< 100%" : percentage(value);
   return <section className="fhdod-analytics">
-    <div className="fhdod-page-heading"><div><p className="eyebrow">Indicadores</p><h1>Experiência do paciente</h1><p>Visão das avaliações e manifestações no período selecionado.</p></div></div>
+    <div className="fhdod-page-heading"><div><p className="eyebrow">Indicadores</p><h1>Experiência do paciente</h1><p>Visão das avaliações e manifestações no período selecionado.</p></div><Button type="button" variant="secondary" onClick={() => { void overview.refetch(); void dropouts.refetch(); }}>Atualizar indicadores</Button></div>
     <form className="fhdod-profile-card fhdod-filter-panel row g-3 align-items-end" onSubmit={apply}>
       <div className="col-12 col-md-6 col-xl-2"><label className="form-label" htmlFor="analytics-from">De</label><input id="analytics-from" className="form-control" type="date" value={from} onChange={event => setFrom(event.target.value)} required /></div>
       <div className="col-12 col-md-6 col-xl-2"><label className="form-label" htmlFor="analytics-to">Até</label><input id="analytics-to" className="form-control" type="date" value={to} onChange={event => setTo(event.target.value)} required /></div>
@@ -98,13 +98,14 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
     </form>
     {error && <Alert tone="danger">{error}</Alert>}
     {sectors.isError && <Alert tone="danger">{sectors.error.message}</Alert>}
-    {dashboard.isError && <Alert tone="danger">{dashboard.error.message} <button onClick={() => void dashboard.refetch()}>Tentar novamente</button></Alert>}
-    {dashboard.isPending && <LoadingState />}
+    {overview.isError && <Alert tone="danger">{overview.error.message} <button onClick={() => void overview.refetch()}>Tentar novamente</button></Alert>}
+    {overview.isPending && <LoadingState />}
     {data && <>
       <h2 className="fhdod-section-title">Visão geral</h2>
       <div className="fhdod-kpi-grid">
         <Card label="Pesquisas completas" value={format(data.sessions.complete, 0)} priority />
-        <Card label="Satisfação média" value={ratings?.mean == null ? "Sem respostas" : `${format(ratings.mean)} / 5`} priority />
+        <Card label="Satisfação média" value={data.satisfaction?.mean == null ? "Sem respostas" : `${format(data.satisfaction.mean)} / 5`} priority />
+        <Card label="NPS consolidado" value={data.nps.value == null ? "Sem respostas" : format(data.nps.value)} priority />
         <Card label="Nota média NPS" value={meanNps === null ? "Indisponível" : `${format(meanNps)} / 10`} priority />
         <Card label="Taxa de conclusão" value={completionPercentage(completion?.rate)} priority />
       </div>
@@ -116,7 +117,9 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
         {selected.length !== 1 && <Bars title="Pesquisas completas por setor" rows={data.sectors.map(row => ({ label: name(row.sector_id), value: row.complete }))} />}
       </div>
       <h2 className="fhdod-section-title">Qualidade do atendimento</h2>
-      {appliedShift ? <Alert tone="warning">Mapa de satisfação e perguntas por turno indisponíveis: o backend aceita somente uma faixa histórica por consulta e não agrega estas métricas por nome de turno.</Alert> : <>{heatmap.isPending ? <LoadingState /> : heatmap.isError ? <Alert tone="danger">Não foi possível carregar o mapa de satisfação: {heatmap.error.message}</Alert> : <SatisfactionHeatmap rows={heatmap.data} names={names} />}
+      {selected.length > 1 && <section className="fhdod-profile-card mb-3"><h2>Comparação entre setores</h2><div className="table-responsive"><table className="table"><thead><tr><th>Setor</th><th>Satisfação</th><th>NPS</th><th>Respostas</th><th>Conclusão</th></tr></thead><tbody>{overview.data?.sectors.map(row => <tr key={row.sectorId}><th>{name(row.sectorId)}</th><td>{format(row.satisfactionMean)}</td><td>{format(row.npsScore)}</td><td>{format(row.responses, 0)}</td><td>{row.completionRate == null ? "Indisponível" : `${format(row.completionRate)}%`}</td></tr>)}</tbody></table></div></section>}
+      <section className="fhdod-profile-card mb-3"><div className="d-flex justify-content-between"><h2>Desistências por pergunta</h2><Button type="button" variant="tertiary" onClick={() => void dropouts.refetch()}>Atualizar</Button></div>{dropouts.isPending ? <LoadingState /> : dropouts.isError ? <Alert tone="danger">{dropouts.error.message}</Alert> : !dropouts.data?.length ? <p>Nenhuma desistência identificada neste período.</p> : <div className="table-responsive"><table className="table"><thead><tr><th>Setor</th><th>Pergunta</th><th>Versão</th><th>Desistências</th></tr></thead><tbody>{[...dropouts.data].sort((a,b) => b.count-a.count).map(row => <tr key={`${row.sectorId}-${row.questionId}-${row.questionVersionId}`}><td>{name(row.sectorId)}</td><td>{row.questionId}</td><td>{row.questionVersionId}</td><td>{format(row.count,0)}</td></tr>)}</tbody></table></div>}</section>
+      {appliedShift ? <Alert tone="warning">Mapa de satisfação e perguntas por turno indisponíveis: o backend aceita somente uma faixa histórica por consulta e não agrega estas métricas por nome de turno.</Alert> : <>{heatmap.isPending ? <LoadingState /> : heatmap.isError ? <Alert tone="danger">Não foi possível carregar o mapa de satisfação: {heatmap.error?.message}</Alert> : <SatisfactionHeatmap rows={heatmap.data ?? []} names={names} />}
       {singleSector !== null && (distribution.isPending ? <LoadingState /> : distribution.isError ? <Alert tone="danger">Não foi possível carregar a distribuição das perguntas: {distribution.error.message}</Alert> : <QuestionDistribution report={distribution.data} />)}
       {critical.isPending ? <LoadingState /> : critical.isError ? <Alert tone="danger">Não foi possível carregar as perguntas críticas: {critical.error.message}</Alert> : <CriticalRanking report={critical.data} names={names} limit={criticalLimit} onLimit={setCriticalLimit} />}</>}
       <div className="fhdod-chart-grid fhdod-chart-grid--equal">

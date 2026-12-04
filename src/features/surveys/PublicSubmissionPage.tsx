@@ -47,7 +47,10 @@ function SurveyAttempt({sectorId, initialNotice, onReset}: {sectorId: number; in
     onReset(message, endedSuccessfully);
   }
   useEffect(() => {
-    if (remaining === 0 && session && !complete && !closed && !ombudsmanOpen) reset("O prazo da avaliação terminou. Inicie uma nova avaliação.");
+    if (remaining === 0 && session && !complete && !closed && !ombudsmanOpen) {
+      if (question) void submissionsService.close(session.capability.sessionId, session.capability.token, { questionId: question.questionId, questionVersionId: question.questionVersionId }).catch(() => undefined);
+      reset("O prazo da avaliação terminou. Inicie uma nova avaliação.");
+    }
   }, [remaining, session, complete, closed, ombudsmanOpen]);
   useEffect(() => {
     if (remaining !== null && remaining > 0 && remaining <= 10 && (refreshesRemaining ?? 0) > 0 && !expiryPrompted.current && !busy && !complete && !ombudsmanOpen) {
@@ -144,7 +147,7 @@ function SurveyAttempt({sectorId, initialNotice, onReset}: {sectorId: number; in
     if (requestLock.current || busy) return;
     requestLock.current = true; setBusy(true); setError(undefined);
     try {
-      if (session) await submissionsService.close(session.capability.sessionId, session.capability.token);
+      if (session) await submissionsService.close(session.capability.sessionId, session.capability.token, question ? { questionId: question.questionId, questionVersionId: question.questionVersionId } : undefined);
       reset();
     } catch (cause) {
       if (active.current && !sessionError(cause)) setError(messageFor(cause));
