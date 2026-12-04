@@ -1732,10 +1732,25 @@ small,
 .fhdod-nps-groups > div {
   min-width: 0;
   padding: var(--space-3);
-  border-top: 3px solid var(--color-primary);
-  background: var(--color-primary-subtle);
+  border-top: 3px solid var(--nps-group-color);
+  background: var(--nps-group-background);
   border-radius: var(--radius-sm);
   text-align: center;
+}
+.fhdod-nps-group--promoters {
+  --nps-group-color: #2e7d32;
+  --nps-group-background: #edf7ee;
+  --nps-group-text: #1b5e20;
+}
+.fhdod-nps-group--passives {
+  --nps-group-color: #fbc02d;
+  --nps-group-background: #fff9e5;
+  --nps-group-text: #735300;
+}
+.fhdod-nps-group--detractors {
+  --nps-group-color: #d32f2f;
+  --nps-group-background: #fdf0f0;
+  --nps-group-text: #a61f1f;
 }
 .fhdod-nps-groups small {
   display: block;
@@ -1747,7 +1762,7 @@ small,
   font:
     800 clamp(1.25rem, 2vw, 1.8rem)/1.2 Manrope,
     sans-serif;
-  color: var(--color-primary-deep);
+  color: var(--nps-group-text);
 }
 @media (max-width: 550px) {
   .fhdod-nps-groups {
