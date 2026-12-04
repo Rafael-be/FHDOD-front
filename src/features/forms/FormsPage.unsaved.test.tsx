@@ -24,6 +24,8 @@ it("confirma antes de trocar de setor quando o formulário tem alterações loca
   const client = new QueryClient();
   await act(async () => root.render(<QueryClientProvider client={client}><FormsPage /></QueryClientProvider>));
   const select = host.querySelector<HTMLSelectElement>(".fhdod-sector-selector select")!;
+  expect(host.textContent).not.toContain("Pré-visualização do formulário");
+  await act(async () => { [...host.querySelectorAll<HTMLButtonElement>(".fhdod-editor-heading-actions button")].find(button => button.textContent === "Pergunta setorial")!.click(); });
   await act(async () => { const input = host.querySelector<HTMLTextAreaElement>("#new-sector-question")!; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Nova pergunta"); input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(async () => { [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Adicionar ao rascunho")!.click(); });
   expect(host.textContent).toContain("Há alterações locais ainda não salvas");

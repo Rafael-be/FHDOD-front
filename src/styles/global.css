@@ -1191,6 +1191,7 @@ small,
   align-items: end;
 }
 .fhdod-forms-page .fhdod-editor-intro {
+  grid-template-columns: minmax(0, 1fr);
   margin-top: var(--space-4);
 }
 .fhdod-sector-actions {

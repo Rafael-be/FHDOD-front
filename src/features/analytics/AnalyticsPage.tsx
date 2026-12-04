@@ -88,7 +88,7 @@ export function AnalyticsPage({ canManage, userId }: { canManage: boolean; userI
   const percentage = (value: number | null) => value === null ? "Sem respostas" : `${format(value)}%`;
   const completionPercentage = (value: number | null | undefined) => value == null ? "Indisponível" : value > 0 && value < 100 && decimal.format(value) === "100" ? "< 100%" : percentage(value);
   return <section className="fhdod-analytics">
-    <div className="fhdod-page-heading"><div><p className="eyebrow">Indicadores</p><h1>Experiência do paciente</h1><p>Visão das avaliações e manifestações no período selecionado.</p></div><Button type="button" variant="secondary" onClick={() => { void overview.refetch(); void dropouts.refetch(); }}>Atualizar indicadores</Button></div>
+    <div className="fhdod-page-heading"><div><p className="eyebrow">Indicadores</p><h1>Experiência do paciente</h1><p>Visão das avaliações e manifestações no período selecionado.</p></div></div>
     <form className="fhdod-profile-card fhdod-filter-panel row g-3 align-items-end" onSubmit={apply}>
       <div className="col-12 col-md-6 col-xl-2"><label className="form-label" htmlFor="analytics-from">De</label><input id="analytics-from" className="form-control" type="date" value={from} onChange={event => setFrom(event.target.value)} required /></div>
       <div className="col-12 col-md-6 col-xl-2"><label className="form-label" htmlFor="analytics-to">Até</label><input id="analytics-to" className="form-control" type="date" value={to} onChange={event => setTo(event.target.value)} required /></div>

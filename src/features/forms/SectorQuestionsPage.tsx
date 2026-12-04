@@ -7,7 +7,6 @@ import { ApiError } from "../../services/http";
 import { sectorsService, type Sector } from "../sectors/sectors";
 import { formDraftService, normalizeDraftItems, readinessFingerprint, type DraftItem, type DraftReadiness, type FormDraft, type FormVersion, type VersionDetail } from "./formDraft";
 import { questionsService, type CatalogQuestion } from "./questions";
-import { QuestionPreview } from "./QuestionPreview";
 import { SectorQrDialog } from "../sectors/SectorQrDialog";
 
 const requirementNames: Record<string, string> = {
@@ -38,6 +37,7 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   const [dirty, setDirty] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [sectorQuestionOpen, setSectorQuestionOpen] = useState(false);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
   const [readinessKey, setReadinessKey] = useState("");
   const pendingNavigation = useRef<(() => void) | null>(null);
@@ -121,6 +121,12 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
     const entry: DraftItem = { questionId: question.id, sourceQuestionVersionId: versionId, questionKind: "standard", isNps: question.isNps, text: question.text, position: items.length + 1 };
     change(question.isNps ? [...items.filter((item) => !item.isNps), entry] : [...items.filter((item) => !item.isNps), entry, ...items.filter((item) => item.isNps)]);
   };
+  const closeSectorQuestion = () => { setSectorQuestionOpen(false); setText(""); };
+  const addSectorQuestion = () => {
+    if (!text.trim() || busy) return;
+    change([...items.filter((item) => !item.isNps), { questionId: null, sourceQuestionVersionId: null, questionKind: "sector", isNps: false, text: text.trim(), position: items.length + 1, canEditContent: true }, ...items.filter((item) => item.isNps)]);
+    closeSectorQuestion();
+  };
   if (error && !draft) return <ErrorState />;
   if (!draft) return <LoadingState />;
   const available = catalog.filter((question) => !items.some((item) => item.questionId === question.id));
@@ -131,7 +137,7 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
   return <section>
     <div className="fhdod-editor-intro"><div className="fhdod-page-heading"><div><p className="eyebrow">Setor {sectorId}</p><h1>Editor do formulário</h1>
       <p>Vigente: {draft.publishedVersionId ? `versão ID ${draft.publishedVersionId}` : "sem publicação"} · Rascunho: {draft.draftStatus === "drafting" ? `revisão ${draft.revision}` : "nenhum"}</p>
-    </div><div className="fhdod-editor-heading-actions">{sector && <Button type="button" variant="secondary" onClick={() => document.getElementById("sector-question-editor")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Pergunta setorial</Button>}{sector && draft.publishedVersionId && <Button type="button" variant="secondary" onClick={() => setQrOpen(true)}>QR Code</Button>}</div></div></div>
+    </div><div className="fhdod-editor-heading-actions">{sector && <Button type="button" variant="secondary" onClick={() => setSectorQuestionOpen(true)}>Pergunta setorial</Button>}{sector && draft.publishedVersionId && <Button type="button" variant="secondary" onClick={() => setQrOpen(true)}>QR Code</Button>}</div></div></div>
     <p className="text-secondary">Setor selecionado: <strong>{sector?.name ?? sectorId}</strong>{sector?.code ? ` (${sector.code})` : ""}</p>
     {message && <Alert tone="success">{message}</Alert>}
     {error && <Alert tone="danger">{error}</Alert>}
@@ -150,11 +156,6 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
         {!item.canEditContent && item.questionId !== null && <small className="text-secondary">Conteúdo protegido: {item.isNps ? "o NPS global não pode ser editado neste formulário." : "esta é uma pergunta global e você não possui permissão para editá-la."}</small>}
       </div>)}
     </section>
-    <QuestionPreview items={items} />
-    <section id="sector-question-editor" className="fhdod-profile-card mb-3"><h2 className="h5">Adicionar pergunta setorial</h2>
-      <label className="form-label" htmlFor="new-sector-question">Texto</label><textarea id="new-sector-question" className="form-control mb-2" maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} />
-      <Button type="button" disabled={!text.trim() || busy} onClick={() => { change([...items.filter((item) => !item.isNps), { questionId: null, sourceQuestionVersionId: null, questionKind: "sector", isNps: false, text: text.trim(), position: items.length + 1, canEditContent: true }, ...items.filter((item) => item.isNps)]); setText(""); }}>Adicionar ao rascunho</Button>
-    </section>
     <section className="fhdod-profile-card mb-3"><h2 className="h5">Perguntas disponíveis</h2><p className="text-secondary">Perguntas do catálogo que podem ser adicionadas a este formulário.</p>
       {available.length === 0 ? <p>Nenhum item disponível para associação nesta página do catálogo.</p> : available.map((question) => <div className="d-flex justify-content-between gap-2 border-bottom py-2" key={question.id}><span>{question.text} {question.isNps ? "(NPS)" : ""}</span><Button type="button" variant="secondary" disabled={busy} onClick={() => addCatalog(question)}>Associar</Button></div>)}
       {catalogPage * 100 < catalogTotal && <Button type="button" variant="tertiary" disabled={busy} onClick={() => { void run(async () => { const next = catalogPage + 1; const result = await questionsService.catalog(sectorId, next); setCatalog((current) => [...current, ...result.items.filter((item) => !item.deletedAt)]); setCatalogPage(next); setCatalogTotal(result.total); }); }}>Carregar mais perguntas</Button>}
@@ -166,8 +167,11 @@ export function SectorQuestionsPage({ sectorId }: { sectorId: number; canManageS
     {readiness && <Alert tone={readiness.status === "active" ? "success" : "warning"}>{readiness.status === "active" ? "Configuração pronta para publicação." : `Pendente: ${readiness.missingRequirements.map(requirement).join(", ")}`}</Alert>}
     <section className="fhdod-profile-card mt-3"><h2 className="h5">Histórico de versões</h2>
       {versions.length === 0 ? <p>Nenhuma versão publicada.</p> : versions.map((version) => <div className="d-flex justify-content-between gap-2 border-bottom py-2" key={version.id}><span>Versão {version.versionNumber}{version.current ? " · vigente" : ""}<small className="d-block text-secondary">Publicada em {formatPublishedAt(version.publishedAt)}</small></span><Button type="button" variant="tertiary" aria-expanded={expandedVersionId === version.id} onClick={() => { if (expandedVersionId === version.id) { setExpandedVersionId(null); setSelectedVersion(null); return; } void run(async () => { setSelectedVersion(await formDraftService.version(sectorId, version.id)); setExpandedVersionId(version.id); }); }}>{expandedVersionId === version.id ? "Fechar" : "Visualizar"}</Button></div>)}
-      {selectedVersion && expandedVersionId === selectedVersion.versionId && <div className="mt-3"><h3 className="h6">Versão {versions.find((version) => version.id === selectedVersion.versionId)?.versionNumber ?? selectedVersion.versionId}</h3><QuestionPreview items={selectedVersion.items} /><Button type="button" disabled={busy || dirty || conflict} onClick={() => { void restore(selectedVersion.versionId); }}>Restaurar para rascunho</Button></div>}
+      {selectedVersion && expandedVersionId === selectedVersion.versionId && <div className="mt-3"><h3 className="h6">Perguntas da versão {versions.find((version) => version.id === selectedVersion.versionId)?.versionNumber ?? selectedVersion.versionId}</h3><ol>{selectedVersion.items.map((item, index) => <li key={`${item.questionId ?? "new"}-${index}`}>{item.text}</li>)}</ol><Button type="button" disabled={busy || dirty || conflict} onClick={() => { void restore(selectedVersion.versionId); }}>Restaurar para rascunho</Button></div>}
     </section>
+    <BaseModal open={sectorQuestionOpen} title="Adicionar pergunta setorial" onRequestClose={closeSectorQuestion}>
+      <form onSubmit={(event) => { event.preventDefault(); addSectorQuestion(); }}><label className="form-label" htmlFor="new-sector-question">Texto da pergunta</label><textarea id="new-sector-question" className="form-control" rows={4} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} /><p className="small text-secondary mt-2">A pergunta será adicionada à composição candidata. Salve o rascunho para mantê-la.</p><div className="d-flex justify-content-end gap-2"><Button type="button" variant="tertiary" onClick={closeSectorQuestion}>Cancelar</Button><Button type="submit" disabled={!text.trim() || busy}>Adicionar ao rascunho</Button></div></form>
+    </BaseModal>
     <SectorQrDialog sector={qrOpen ? sector : null} onClose={() => setQrOpen(false)} />
     <BaseModal open={publishConfirmOpen} title={sharedChanges.length ? "Publicar alteração compartilhada?" : "Publicar formulário?"} busy={busy} onRequestClose={() => setPublishConfirmOpen(false)}>
       {sharedChanges.length ? <><p>Esta alteração será aplicada a todos os setores que utilizam as perguntas abaixo. Os formulários publicados desses setores serão atualizados automaticamente.</p><ul>{sharedChanges.map(question => <li key={question.id}>{question.isNps ? "NPS global" : question.scope === "all_sectors" ? "Pergunta global" : "Pergunta compartilhada"}: {question.text}{question.scope === "selected_sectors" && question.associations?.length ? ` · setores vinculados: ${question.associations.map(item => allSectors.find(sector => sector.id === item.sectorId)?.name ?? item.sectorId).join(", ")}` : ""}</li>)}</ul></> : <p>Publicar esta revisão para novas avaliações?</p>}
