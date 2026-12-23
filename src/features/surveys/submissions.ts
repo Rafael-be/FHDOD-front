@@ -72,9 +72,9 @@ export const submissionsService = {
       method: "POST", csrf: false, refreshOnUnauthorized: false, headers: { "x-session-capability": token },
     });
   },
-  close(sessionId: string, token: string) {
+  close(sessionId: string, token: string, reached?: Pick<SubmissionQuestion, "questionId" | "questionVersionId">) {
     return api.request<{ sessionId: string; status: "closed" }>(`/api/public/submissions/${sessionId}/close`, {
-      method: "POST", csrf: false, refreshOnUnauthorized: false, headers: { "x-session-capability": token },
+      method: "POST", csrf: false, refreshOnUnauthorized: false, headers: { "x-session-capability": token }, body: reached,
     });
   },
 };

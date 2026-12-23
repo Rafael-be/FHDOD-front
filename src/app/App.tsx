@@ -13,6 +13,7 @@ import { EditPage, PublicPage } from "../features/content/PagesPage";
 import { QuestionCreationPage } from "../features/forms/QuestionCreationPage";
 import { PublicSubmissionPage } from "../features/surveys/PublicSubmissionPage";
 import { ShiftSheetsPage } from "../features/shifts/ShiftSheetsPage";
+import { ShiftCalendarPage } from "../features/shifts/ShiftCalendarPage";
 import { AuditPage } from "../features/audit/AuditPage";
 import { TvWall, TvWallConfig } from "../features/tv-wall/TvWall";
 import { AnalyticsPage } from "../features/analytics/AnalyticsPage";
@@ -21,6 +22,7 @@ import { OmbudsmanPage, PublicOmbudsmanPage } from "../features/ombudsman/Ombuds
 import { HomeSurveysPage } from "../features/home-surveys/HomeSurveysPage";
 import { PublicHomeSurveyPage } from "../features/home-surveys/PublicHomeSurveyPage";
 import { FhdodLogo } from "../components/branding/FhdodLogo";
+import { useNotifications } from "../features/ombudsman/useNotifications";
 
 let currentPath = window.location.pathname;
 function usePath() {
@@ -50,8 +52,9 @@ function AccountQueries({ children }: { children: ReactNode }) {
 
 function AuthenticatedApp() {
   const { path, navigate } = usePath(); const { logout, user } = useAuth();
+  const notifications = useNotifications(user?.id, user?.role === "superuser" && !user.mustChangePassword, path);
   const signOut = async () => { await logout(); navigate("/entrar"); };
-  const shell = (content: ReactNode) => <AppLayout currentPath={path} onNavigate={navigate} onLogout={() => { void signOut(); }} canManage={user?.role === "superuser"}>{content}</AppLayout>;
+  const shell = (content: ReactNode) => <AppLayout currentPath={path} onNavigate={navigate} onLogout={() => { void signOut(); }} canManage={user?.role === "superuser"} unseenCount={notifications.state.data?.unseenCount}>{content}{notifications.toast && <div className="fhdod-toast" role="status" aria-live="polite">{notifications.toast}</div>}</AppLayout>;
   useEffect(() => { if (user?.mustChangePassword && path !== "/trocar-senha-temporaria") navigate("/trocar-senha-temporaria"); }, [navigate, path, user?.mustChangePassword]);
   if (!user) return <main className="fhdod-auth-page"><ErrorState /></main>;
   if (user.mustChangePassword && path !== "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
@@ -60,7 +63,7 @@ function AuthenticatedApp() {
   if (path === "/relatorios") return shell(<ReportsPage canManage={user.role === "superuser"} />);
   if (path === "/trocar-senha-temporaria") return <main className="fhdod-auth-page"><PasswordForm temporary onSuccess={() => navigate("/entrar")} /></main>;
   if (path === "/gestores") return user.role === "superuser" ? shell(<ManagersPage />) : shell(<ErrorState />);
-  if (path === "/setores") return shell(<SectorsPage canManage={user.role === "superuser"} />);
+  if (path === "/setores") return shell(<SectorsPage canManage={user.role === "superuser"} onShifts={(sectorId) => navigate(`/turnos?sectorId=${sectorId}`)} />);
   if (path === "/formularios") return shell(<FormsPage />);
   const questionRoute = path.match(/^\/setores\/(\d+)\/perguntas$/);
   if (questionRoute) return shell(<SectorQuestionsPage sectorId={Number(questionRoute[1])} canManageStandards={user.role === "superuser"} />);
@@ -68,6 +71,10 @@ function AuthenticatedApp() {
   if (path === "/nps/novo") return user.role === "superuser" ? shell(<QuestionCreationPage type="nps" onDone={() => navigate("/setores")} />) : shell(<ErrorState />);
   if (path === "/paginas/lgpd") return user.role === "superuser" ? shell(<EditPage />) : shell(<ErrorState />);
   if (path === "/planilhas-turnos") return user.role === "superuser" ? shell(<ShiftSheetsPage />) : shell(<ErrorState />);
+  if (path === "/turnos") {
+    const sectorId = new URLSearchParams(window.location.search).get("sectorId");
+    return user.role === "superuser" ? shell(<ShiftCalendarPage initialSectorId={sectorId ? Number(sectorId) : undefined} />) : shell(<ErrorState />);
+  }
   if (path === "/tv-wall/config") return user.role === "superuser" ? shell(<TvWallConfig userId={user.id} />) : shell(<EmptyState title="Acesso restrito">Esta página exige acesso de superusuário.</EmptyState>);
   if (path === "/auditoria") return user.role === "superuser" ? shell(<AuditPage />) : shell(<ErrorState />);
   if (path === "/ouvidoria") return user.role === "superuser" ? shell(<OmbudsmanPage />) : shell(<EmptyState title="Acesso restrito">Esta página exige acesso de superusuário.</EmptyState>);
@@ -82,7 +89,7 @@ function Router() {
   const submissionRoute = path.match(/^\/avaliacao\/(\d+)$/);
   const homeSurveyRoute = path.match(/^\/avaliacao-domiciliar\/([A-Za-z0-9_-]+)$/);
   const ticketRoute = path.match(/^\/manifestacao\/(\d+)$/);
-  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/avaliacoes-domiciliares", "/gestores", "/setores", "/formularios", "/paginas/lgpd", "/planilhas-turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
+  useEffect(() => { if (status === "anonymous" && ["/trocar-senha-temporaria", "/conta", "/relatorios", "/avaliacoes-domiciliares", "/gestores", "/setores", "/formularios", "/paginas/lgpd", "/planilhas-turnos", "/turnos", "/auditoria", "/ouvidoria"].includes(path)) navigate("/entrar"); }, [navigate, path, status]);
   if (homeSurveyRoute) return <PublicHomeSurveyPage token={homeSurveyRoute[1]} />;
   if (submissionRoute) return <PublicSubmissionPage sectorId={Number(submissionRoute[1])} />;
   if (ticketRoute) return <PublicOmbudsmanPage sectorId={Number(ticketRoute[1])} />;
@@ -98,4 +105,4 @@ function Router() {
 }
 
 const queryClient = new QueryClient();
-export function App() { return <QueryClientProvider client={queryClient}><AuthProvider>{window.location.pathname === "/tv-wall" ? <TvWall /> : <Router />}</AuthProvider></QueryClientProvider>; }
+export function App() { return <QueryClientProvider client={queryClient}>{window.location.pathname === "/tv-wall" ? <TvWall /> : <AuthProvider><Router /></AuthProvider>}</QueryClientProvider>; }

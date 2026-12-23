@@ -152,7 +152,7 @@ describe("PublicSubmissionPage", () => {
     expect(button("Pular")).toBeDefined();
     expect([...container.querySelectorAll(".fhdod-question-actions button")].map(item=>item.textContent)).toEqual(["Reiniciar formulário","Pular"]);
     await act(async () => button("Reiniciar formulário").click());
-    expect(close).toHaveBeenCalledWith("session-1","token-1");
+    expect(close).toHaveBeenCalledWith("session-1","token-1", {questionId:3,questionVersionId:4});
     expect(container.querySelector("h1")?.textContent).toBe("Recomendaria este atendimento?");
     await act(async () => button("0").click());
     expect(start).toHaveBeenCalledTimes(2);

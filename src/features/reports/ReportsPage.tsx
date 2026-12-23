@@ -9,6 +9,20 @@ const names: Record<string, string> = { started: "Pesquisas iniciadas", complete
 const label = (key: string) => names[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, letter => letter.toUpperCase());
 const value = (item: unknown): string => item === null || item === undefined ? "Indisponível" : typeof item === "boolean" ? item ? "Sim" : "Não" : typeof item === "number" ? new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(item) : Array.isArray(item) ? item.map(value).join(" · ") : typeof item === "object" ? Object.entries(item).map(([key, entry]) => `${label(key)}: ${value(entry)}`).join(" · ") : String(item);
 const message = (cause: unknown) => cause instanceof ApiError ? cause.status === 403 ? "Você não tem permissão para este relatório ou sua sessão precisa ser renovada." : cause.status === 413 ? "Relatório muito grande. Reduza o período ou selecione um setor." : cause.message : "Não foi possível consultar os relatórios. Verifique a conexão.";
+type DownloadJob = ReportJob & { format: ReportFormat; filters: ReportFilters };
+
+async function saveReportJob(job: DownloadJob): Promise<void> {
+  const file = await reportsService.downloadJob(job.jobId);
+  const url = URL.createObjectURL(file.blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = reportFilename(file.disposition, job.filters, job.format);
+    document.body.append(link);
+    link.click();
+    link.remove();
+  } finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
 
 function ReportPreview({ model, filters }: { model: ReportModel; filters: ReportFilters }) {
   return <section className="fhdod-report-results" aria-label="Prévia do relatório">
@@ -27,7 +41,7 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const [filters, setFilters] = useState<ReportFilters>({ type: "general", ...defaultReportPeriod() });
   const [preview, setPreview] = useState<{ model: ReportModel; filters: ReportFilters } | null>(null);
   const [busy, setBusy] = useState<"preview" | ReportFormat | null>(null);
-  const [job, setJob] = useState<(ReportJob & { format: ReportFormat; filters: ReportFilters }) | null>(null);
+  const [job, setJob] = useState<DownloadJob | null>(null);
   const [pollAttempt, setPollAttempt] = useState(0);
   const [previewJob, setPreviewJob] = useState<(ReportJob & { filters: ReportFilters }) | null>(null);
   const [previewPollAttempt, setPreviewPollAttempt] = useState(0);
@@ -43,8 +57,17 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
     if (!job || (job.status !== "pending" && job.status !== "processing")) return;
     let active = true;
     const timer = window.setTimeout(() => {
-      void reportsService.jobStatus(job.jobId).then(status => {
-        if (active) { setJob(current => current?.jobId === status.jobId ? { ...current, ...status } : current); if (Date.now() - jobStartedAt.current >= WAIT_NOTICE_MS) setSlowJobId(status.jobId); }
+      void reportsService.jobStatus(job.jobId).then(async status => {
+        if (active && currentFilters.current === JSON.stringify(job.filters)) {
+          setJob(current => current?.jobId === status.jobId ? { ...current, ...status } : current);
+          if (status.status === "completed") {
+            setBusy(job.format);
+            try { await saveReportJob(job); }
+            catch (cause) { if (currentFilters.current === JSON.stringify(job.filters)) setError(message(cause)); }
+            finally { setBusy(null); }
+          }
+          if (Date.now() - jobStartedAt.current >= WAIT_NOTICE_MS) setSlowJobId(status.jobId);
+        }
       }).catch(cause => { if (active) { setError(message(cause)); setPollAttempt(current => current + 1); } });
     }, 5000);
     return () => { active = false; window.clearTimeout(timer); };
@@ -92,18 +115,18 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
   const download = async (format: ReportFormat) => {
     if (validation || busy || (job?.status === "pending" || job?.status === "processing")) { setError(validation ?? ""); return; }
     setBusy(format); setError(""); setSlowJobId(null); jobStartedAt.current = Date.now();
-    try { const created = await reportsService.createJob(payload, format); setJob({ ...created, format, filters: payload }); }
-    catch (cause) { setError(message(cause)); } finally { setBusy(null); }
-  };
-  const saveCompleted = async () => {
-    if (!job || job.status !== "completed" || busy) return;
-    setBusy(job.format); setError("");
     try {
-      const file = await reportsService.downloadJob(job.jobId);
-      const url = URL.createObjectURL(file.blob);
-      try { const link = document.createElement("a"); link.href = url; link.download = reportFilename(file.disposition, job.filters, job.format); document.body.append(link); link.click(); link.remove(); }
-      finally { window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
-    } catch (cause) { setError(message(cause)); } finally { setBusy(null); }
+      if (job?.status === "completed" && job.format === format && JSON.stringify(job.filters) === filterKey) {
+        await saveReportJob(job);
+        return;
+      }
+      const created = await reportsService.createJob(payload, format);
+      if (currentFilters.current !== filterKey) return;
+      const nextJob = { ...created, format, filters: payload };
+      setJob(nextJob);
+      if (created.status === "completed") await saveReportJob(nextJob);
+    }
+    catch (cause) { setError(message(cause)); } finally { setBusy(null); }
   };
   return <section className="fhdod-reports-page"><div className="fhdod-page-heading"><div><p className="eyebrow">Administração</p><h1>Relatórios</h1><p>Consulte indicadores e exporte dados do atendimento hospitalar.</p></div></div>
     {error && <Alert tone="danger">{error}</Alert>}
@@ -116,10 +139,10 @@ export function ReportsPage({ canManage }: { canManage: boolean }) {
       {stale && <Alert tone="warning">Os filtros foram alterados. A prévia abaixo pertence ao período e setor anteriores; gere outra prévia para atualizá-la.</Alert>}
       {preview ? <ReportPreview model={preview.model} filters={preview.filters} /> : <EmptyState title="Prepare seu relatório">Escolha o tipo, o setor e as datas para gerar a prévia.</EmptyState>}
       {job && <Alert tone={job.status === "failed" || job.status === "expired" ? "danger" : "info"}>
-        {job.status === "pending" ? "Relatório na fila de geração." : job.status === "processing" ? "Relatório em geração." : job.status === "completed" ? "Relatório pronto para baixar." : job.message ?? "Não foi possível gerar o relatório. Solicite novamente."}
+        {job.status === "pending" ? "Relatório na fila de geração." : job.status === "processing" ? "Relatório em geração." : job.status === "completed" ? "Relatório pronto. Se o download não iniciou, clique novamente no botão do formato." : job.message ?? "Não foi possível gerar o relatório. Solicite novamente."}
       </Alert>}
       {job && slowJobId === job.jobId && (job.status === "pending" || job.status === "processing") && <Alert tone="warning">O relatório está demorando mais que o esperado. O processamento continua; você pode consultar novamente. <Button type="button" onClick={() => setPollAttempt(current => current + 1)}>Consultar novamente</Button></Alert>}
-      <div className="fhdod-report-downloads">{job?.status === "completed" && <Button type="button" onClick={() => void saveCompleted()} disabled={!!busy}>Baixar relatório pronto</Button>}<Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("pdf")} loading={busy === "pdf"} onClick={() => void download("pdf")}>Baixar PDF</Button><Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("xlsx")} loading={busy === "xlsx"} onClick={() => void download("xlsx")}>Baixar Excel</Button></div>
+      <div className="fhdod-report-downloads"><Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("pdf")} loading={busy === "pdf"} onClick={() => void download("pdf")}>Baixar PDF</Button><Button type="button" variant="secondary" disabled={!!busy || !!validation || job?.status === "pending" || job?.status === "processing" || !selectedType?.formats.includes("xlsx")} loading={busy === "xlsx"} onClick={() => void download("xlsx")}>Baixar Excel</Button></div>
     </>}
   </section>;
 }

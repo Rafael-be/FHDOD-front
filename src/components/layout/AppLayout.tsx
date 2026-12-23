@@ -8,11 +8,15 @@ interface AppLayoutProps {
   onNavigate: (path: string) => void;
   onLogout: () => void;
   canManage: boolean;
+  unseenCount?: number;
 }
 
-const navigation = [
+interface NavigationItem { path: string; label: string; icon: string; managed?: boolean }
+interface NavigationGroup { label: string; managed?: boolean; items: NavigationItem[] }
+
+const navigation: NavigationGroup[] = [
   { label: "Conta", items: [{ path: "/", label: "Indicadores", icon: "dashboard" }, { path: "/relatorios", label: "Relatórios", icon: "audit" }, { path: "/conta", label: "Minha conta", icon: "user" }] },
-  { label: "Operação", items: [{ path: "/setores", label: "Setores", icon: "sectors" }, { path: "/formularios", label: "Formulários", icon: "forms" }, { path: "/avaliacoes-domiciliares", label: "Avaliações domiciliares", icon: "audit" }] },
+  { label: "Operação", items: [{ path: "/setores", label: "Setores", icon: "sectors" }, { path: "/turnos", label: "Turnos", icon: "calendar", managed: true }, { path: "/formularios", label: "Formulários", icon: "forms" }, { path: "/avaliacoes-domiciliares", label: "Avaliações domiciliares", icon: "audit" }] },
   { label: "Avaliações", managed: true, items: [{ path: "/perguntas-padrao/nova", label: "Pergunta padrão", icon: "question" }, { path: "/nps/novo", label: "Novo NPS", icon: "nps" }] },
   { label: "Administração", managed: true, items: [
     { path: "/tv-wall/config", label: "Configuração da TV", icon: "dashboard" },
@@ -42,7 +46,7 @@ function NavigationIcon({ name }: { name: string }) {
   return <svg className="fhdod-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{iconShapes[name]}</svg>;
 }
 
-export function AppLayout({ children, currentPath, onNavigate, onLogout, canManage }: AppLayoutProps) {
+export function AppLayout({ children, currentPath, onNavigate, onLogout, canManage, unseenCount = 0 }: AppLayoutProps) {
   const navigationRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!window.matchMedia?.("(max-width: 1023px)").matches) return;
@@ -61,8 +65,8 @@ export function AppLayout({ children, currentPath, onNavigate, onLogout, canMana
           {navigation.filter((group) => !group.managed || canManage).map((group) => (
             <div className="fhdod-nav-group" key={group.label}>
               <span className="fhdod-nav-label">{group.label}</span>
-              {group.items.map((item) => (
-                <button key={item.path} type="button" aria-current={isCurrent(item.path) ? "page" : undefined} onClick={() => navigateSafely(item.path)}><NavigationIcon name={item.icon} /><span>{item.label}</span></button>
+              {group.items.filter((item) => !item.managed || canManage).map((item) => (
+                <button key={item.path} type="button" aria-current={isCurrent(item.path) ? "page" : undefined} onClick={() => navigateSafely(item.path)}><NavigationIcon name={item.icon} /><span>{item.label}</span>{item.path === "/ouvidoria" && unseenCount > 0 && <span className="badge rounded-pill text-bg-danger" aria-label={`${unseenCount} chamados não visualizados`}>{unseenCount}</span>}</button>
               ))}
             </div>
           ))}

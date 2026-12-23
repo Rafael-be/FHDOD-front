@@ -41,4 +41,11 @@ describe("submissionsService", () => {
       headers: { "x-session-capability": "token-1" }, body: answer,
     });
   });
+  it("envia a pergunta alcançada no fechamento da sessão", async () => {
+    const request = vi.spyOn(api,"request").mockResolvedValue({sessionId:"session-1",status:"closed"});
+    await submissionsService.close("session-1","token-1",{questionId:9,questionVersionId:18});
+    expect(request).toHaveBeenCalledWith("/api/public/submissions/session-1/close",{
+      method:"POST",csrf:false,refreshOnUnauthorized:false,headers:{"x-session-capability":"token-1"},body:{questionId:9,questionVersionId:18},
+    });
+  });
 });

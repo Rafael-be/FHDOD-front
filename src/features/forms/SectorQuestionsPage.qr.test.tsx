@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { afterEach, expect, it, vi } from "vitest";
 import { SectorQuestionsPage } from "./SectorQuestionsPage";
@@ -22,7 +23,8 @@ it("mostra o QR somente no modal e preserva o link e a edição", async () => {
   const generate = vi.spyOn(QRCode, "toDataURL").mockResolvedValue("data:image/png;base64,AA==" as never);
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<SectorQuestionsPage sectorId={5} />));
+  const client = new QueryClient();
+  await act(async () => root.render(<QueryClientProvider client={client}><SectorQuestionsPage sectorId={5} /></QueryClientProvider>));
   await act(async () => { await Promise.resolve(); });
   const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent === label)!;
   expect(button("QR Code")).toBeDefined();
@@ -37,6 +39,10 @@ it("mostra o QR somente no modal e preserva o link e a edição", async () => {
   await act(async () => host.querySelector<HTMLButtonElement>("[role=dialog] [aria-label=Fechar]")!.click());
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 260)); });
   expect(host.querySelector(".fhdod-qr-preview")).toBeNull();
+  expect(host.querySelector("#new-sector-question")).toBeNull();
+  await act(async () => button("Pergunta setorial").click());
+  expect(host.querySelector("[role=dialog] h2")?.textContent).toBe("Adicionar pergunta setorial");
   expect(host.querySelector("#new-sector-question")).not.toBeNull();
   await act(async () => root.unmount());
+  client.clear();
 });

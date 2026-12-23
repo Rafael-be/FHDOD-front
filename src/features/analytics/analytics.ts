@@ -53,6 +53,7 @@ export interface CriticalQuestionMetric {
 export interface CriticalQuestionsReport { minimumResponses: number; items: CriticalQuestionMetric[] }
 
 export interface AnalyticsDashboard {
+  satisfaction?: { responses: number; mean: number | null; positivePercentage: number | null };
   sessions: {
     started: number;
     complete: number;
@@ -78,6 +79,8 @@ export interface AnalyticsDashboard {
   timeZone: string;
   privacyNotice: string;
 }
+export interface AnalyticsOverview { consolidated: AnalyticsDashboard; sectors: (SectorHeatmapMetric & { npsScore: number | null })[] }
+export interface DropoutRow { sectorId: number; questionId: number; questionVersionId: number; count: number }
 
 // The backend's cohort is the set of sessions started in the requested interval.
 // Keep its rate only when the aggregates describe that same cohort.
@@ -111,6 +114,12 @@ function reportParams(filter: AnalyticsFilter) {
 }
 
 export const analyticsService = {
+  overview(filter: AnalyticsFilter, signal?: AbortSignal) {
+    return api.request<AnalyticsOverview>(`/api/analytics/overview?${reportParams(filter)}`, { signal });
+  },
+  dropouts(filter: AnalyticsFilter, signal?: AbortSignal) {
+    return api.request<DropoutRow[]>(`/api/analytics/dropouts?${reportParams(filter)}`, { signal });
+  },
   async dashboard(filter: AnalyticsFilter, signal?: AbortSignal) {
     const report = await api.request<AnalyticsDashboard>(`/api/analytics/dashboard?${reportParams(filter)}`, { signal });
     if (!Array.isArray(report?.shifts) || report.sessions?.completionRate === undefined ||
